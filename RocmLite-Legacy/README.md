@@ -1,0 +1,139 @@
+# RocmLite-Legacy
+
+VALU-only `hipBLASLt` / `TensileLite` enablement for **gfx1031** (RX 6700 XT, RDNA2, wave32)
+and **gfx803** (RX 580, GCN4, wave64) on top of **TheRock**.
+
+This is the implementation of the `AGENT_MASTER_PLAN.md` request, written against the
+sources that TheRock actually builds rather than against remembered paths. The plan as
+supplied contained a number of premises that are false for this tree; those are catalogued
+with file/line evidence in [`docs/spec-audit.md`](docs/spec-audit.md) and the change set
+here is the corrected version of it.
+
+## Why not a `RocmLite-Legacy` branch
+
+Arena locks this session to one branch (`arena/f174450b-therock-test`) and does not permit
+creating or switching branches, so the work lives in this directory on that branch. `git
+checkout -b RocmLite-Legacy` is the one command needed to turn it into a branch:
+
+```bash
+git checkout -b RocmLite-Legacy
+```
+
+## What this actually is
+
+A patch set plus generator plus verification kit that is applied to a checkout of
+`ROCm/rocm-libraries` at the commit TheRock pins (`rocm-libraries` submodule,
+`702906f4c0383fb294c4963f63a81b7865a71f35`, project root `projects/hipblaslt`).
+
+| Component | What it does | Status |
+| --- | --- | --- |
+| `tools/rll_patches.py` | 4 anchored, idempotent edits to TensileLite / hipBLASLt host code | `[repo-verified]` anchors taken verbatim from the pinned commit |
+| `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally |
+| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031/gfx803 | `[repo-verified]` 28 documents generated from a real shipped seed file, 0 schema failures |
+| `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM epilogue kernel (corrects 7 defects in the supplied draft) | `[needs-runtime]` needs `hipcc` + GPU |
+| `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
+| `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
+| `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
+| `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
+| ROCR / clr "Phase 2" edits | **Not implemented** — deliberately; see `docs/spec-audit.md#phase-2` | `[not-implemented]` |
+
+`[repo-verified]` means the claim is checked by code in this repo that runs without ROCm
+(36 unit tests plus an end-to-end run against a real slice of the pinned commit).
+`[needs-runtime]` means the code is written and reviewed but has never been through a
+compiler or a GPU in this environment, and no build log is claimed for it.
+
+## Quick start
+
+```bash
+# 1. Get a source tree (only the files the patcher touches are fetched).
+./setup_reference_tree.sh /data/rocm-libraries     # respects your "don't pull all of it"
+
+# 2. Dry-run: show what would change, change nothing.
+python3 tools/apply_patches.py --tree /data/rocm-libraries --check --diff
+
+# 3. Apply. Idempotent: re-running is a no-op, not a double patch.
+python3 tools/apply_patches.py --tree /data/rocm-libraries --apply
+
+# 4. Generate the logic library for both targets.
+python3 tools/gen_logic_suite.py \
+    --tree /data/rocm-libraries \
+    --reference-yaml <any shipped Logic/asm_full/*.yaml from the same tree> \
+    --arch gfx1031 --arch gfx803 \
+    --out /data/rocm-libraries/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full
+
+# 5. Offline tests (no ROCm, no GPU, no compiler needed).
+./tests/run_tests.sh
+```
+
+Then the real build and `verify/run_all.sh` on a machine with `hipcc` and a 6700 XT or
+RX 580 installed. `setup_reference_tree.sh` downloads 1.3 MB (8 files) rather than cloning
+a 6.3 GB monorepo; that slice is enough for `--check`/`--diff` and for the generator, and
+`docs/gates.md` records exactly what was and was not checked.
+
+## The change set, in one screen
+
+1. **`Common/Architectures.py`** — `IsaVersion(10, 3, 1)` into `SUPPORTED_ISA`;
+   `"gfx1031": "navi22"` into `architectureMap`. gfx803 is already supported here.
+2. **`SolutionStructs/Solution.py`** *(optional, opt-in)* — admit gfx1031 to the
+   `UseDotInstruction` (VALU `v_dot2_f32_f16`) allowlist for fp16 only. gfx10.3 has
+   `v_dot2_f32_f16` but no bf16 dot2, so bf16 stays excluded by construction.
+3. **`tensile_host.cpp`** — a `gfx1031` branch in `getLazyLoadingArch()`. The
+   `LazyLoadingInit` enum and its `TensileLibrary_*_gfx1031` regex **already exist**.
+4. **`rocblaslt_mat.cpp` + new `runtime/` sources** — a `#ifdef`-guarded non-WMMA
+   dispatch when Tensile reports `not_implemented` / `not_supported`.
+
+Everything else in the master plan (ROCR atomics forcing, clr wavefront redefinition,
+`LibraryIO` positional schema, `enableMatrixInstruction` assertion removal, CMake arch
+allowlists) is either already true upstream, inapplicable, or unsafe — each with evidence
+in the audit.
+
+## "Isn't this missing the rest of ROCm?"
+
+No — the rest of ROCm is this repository. `docs/coverage.md` maps every component from the
+master plan to its real home, but the three facts that decide the shape of this project:
+
+1. **gfx1031 is Release-Ready for the core stack.** `SUPPORTED_GPUS.md:75` marks it
+   build-passing, sanity-tested and release-ready, so compiler, device libs, comgr, ROCR,
+   clr and HIP already build and run on Navi 22. Phase 2's runtime patches are unnecessary
+   for the primary target and unsafe for every other one.
+2. **Only six projects are excluded for gfx1031** (`cmake/therock_amdgpu_targets.cmake:138`):
+   hipBLASLt, hipSPARSELt, rocWMMA, hipTensor, composable_kernel, rocprofiler-compute. Five
+   are compute libraries; hipBLASLt is the one PyTorch routes matmuls through, and it is
+   the one this project reintroduces.
+3. **gfx803 is not a target here at all.** `grep -c gfx803` is 0 across the target table,
+   `SUPPORTED_GPUS.md` and `RELEASES.md`, and `therock_validate_amdgpu_targets()` rejects
+   unknown names with a `FATAL_ERROR`. Bringing gfx803 up is a bring-up project, not a
+   patch; the generator can emit its logic files, and that is all that can honestly be
+   claimed for it.
+
+"Lean" in this repo is `-DTHEROCK_ENABLE_ALL=OFF -DTHEROCK_RESET_FEATURES=ON` plus four
+component enables, scripted in `verify/build_lean_stack.sh` — not a hand-ordered build of
+six standalone clones, which is how you end up with a HIP runtime that disagrees with the
+compiler that produced the code objects.
+
+## Honest limitations
+
+- No ROCm toolchain, no `hipcc`, no GPU in the authoring environment: nothing here has been
+  compiled or executed on hardware. Do not read the gates as passing.
+- `runtime/non_wmma_dispatch.cpp` reads `matmul_descr`/`rocblaslt_matrix_layout` fields whose
+  exact spelling is version-sensitive. It is written to a documented contract and carries a
+  `// ADAPT:` block; gate 0 (compile) is what closes it out.
+- TensileLite's `rocisa` extension is a compiled pybind module, so the logic generator's
+  strict mode (`--tensilelite`) can only run inside a real hipBLASLt build environment. Its
+  offline mode validates structure against the shipped-schema snapshot in `data/`.
+- A VALU-only library will be *slow* on RDNA2 relative to matrix-core parts: this is a
+  correctness/availability project, not a performance project.
+
+## Layout
+
+```
+docs/spec-audit.md   premise-by-premise audit of the supplied plan, with evidence
+docs/design.md       the change set, in dependency order, with the reasoning
+docs/gates.md        what each verification gate proves, and what it does not
+docs/coverage.md     every master-plan component -> where it actually lives here
+data/                library-logic schema snapshot taken from a shipped 5.0.0 file
+tools/               patcher, patch definitions, logic generator, target reporter
+runtime/             non-WMMA kernel + host dispatch bridge
+verify/              gates 0-3, plus the lean-build driver
+tests/               offline unit tests (run without ROCm)
+```
