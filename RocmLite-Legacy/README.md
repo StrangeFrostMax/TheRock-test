@@ -29,7 +29,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | --- | --- | --- |
 | `tools/rll_patches.py` | 4 anchored, idempotent edits to TensileLite / hipBLASLt host code | `[repo-verified]` anchors taken verbatim from the pinned commit |
 | `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally |
-| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031/gfx803 | `[repo-verified]` 28 documents generated from a real shipped seed file, 0 schema failures |
+| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803 | `[repo-verified]` 64 documents generated from a real shipped seed file, 0 schema failures |
 | `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM epilogue kernel (corrects 7 defects in the supplied draft) | `[needs-runtime]` needs `hipcc` + GPU |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
 | `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
@@ -111,6 +111,37 @@ component enables, scripted in `verify/build_lean_stack.sh` — not a hand-order
 six standalone clones, which is how you end up with a HIP runtime that disagrees with the
 compiler that produced the code objects.
 
+## The 10.4.x edition: coverage, bytecode, and what we write
+
+`docs/rocmLite-10.4.md` is the full argument; these are the load-bearing facts.
+
+- **The base is 10.4.x and it is checkable.** `version.json` says `10.4.0`, `rocm-libraries`
+  is pinned at `702906f4`. There is no `10.4` branch upstream — that pin *is* the 10.4.x
+  state, 44 commits behind `develop`. Three of the six files this repo patches have changed
+  since, and **every anchor still applies to the `develop` tip**, verified with
+  `apply_patches.py --check`.
+- **The bytecode question, in one line:** re-targeting device code is legal only within a
+  stepping change (`gfx1030` -> `gfx1031`, `HSA_OVERRIDE_GFX_VERSION` or re-bundling);
+  everything else is recompiled from source, and hipBLASLt is the one library with no
+  generic path, which is why logic gets generated here instead of a flag flipped.
+- **Coverage is a table, not an opinion.** `tools/edition_matrix.py` joins
+  `BUILD_TOPOLOGY.toml` (89 artifacts), the per-target `EXCLUDE_TARGET_PROJECTS` and the
+  capability model. For gfx1031/gfx906/gfx900 the *only* excluded compute libraries are
+  hipBLASLt, hipSPARSELt, rocWMMA, hipTensor and Composable Kernel — MIOpen, rocFFT,
+  rocRAND, rocPRIM, rocSOLVER, RCCL and RPP all build. gfx803 is `NO-TARGET` on every row.
+- **GCN4 vs GCN5 decides the kernels.** `gfx906` has `v_dot2_f32_f16` and `v_dot4_i32_i8`;
+  `gfx900` has packed fp16 only; `gfx803` has neither, plus offset-based flat scratch and no
+  system-scope atomics. `tools/arch_caps.py` encodes that, marks what it does not assert
+  (`gfx1031` dot2) as unverified, and refuses to call cross-family bytecode portable.
+- **What is still unwritten is named**: a `gfx906` dot2 tile, int8 GEMM, implicit-GEMM
+  convolution on VALU (the largest item), and the gfx803 runtime bring-up.
+
+```bash
+python3 tools/edition_matrix.py                                   # coverage x target
+python3 tools/arch_caps.py --tiers                                # why the targets are tiered
+python3 tools/inspect_sdk.py <sdk-dir-or.whl> --require gfx1031   # what device code actually ships
+```
+
 ## Honest limitations
 
 - No ROCm toolchain, no `hipcc`, no GPU in the authoring environment: nothing here has been
@@ -123,6 +154,13 @@ compiler that produced the code objects.
   offline mode validates structure against the shipped-schema snapshot in `data/`.
 - A VALU-only library will be *slow* on RDNA2 relative to matrix-core parts: this is a
   correctness/availability project, not a performance project.
+- `nightly.repo.amd.com` is unreachable from the authoring sandbox, so no `rocm-sdk-devel`
+  wheel was downloaded and `tools/inspect_sdk.py` has only been exercised against synthetic
+  payloads. Run it against the real wheel before trusting any statement about what ships;
+  the "expected shape" paragraph in `docs/rocmLite-10.4.md` is explicitly labelled as such.
+- MIOpen, RCCL and the vision libraries are assumed to build for gfx1031 because the target
+  is not excluded for them; that is a build-graph fact, not a measurement of kernel
+  quality on Navi 22, and no conv or collective has been run here.
 
 ## Layout
 
@@ -131,8 +169,10 @@ docs/spec-audit.md   premise-by-premise audit of the supplied plan, with evidenc
 docs/design.md       the change set, in dependency order, with the reasoning
 docs/gates.md        what each verification gate proves, and what it does not
 docs/coverage.md     every master-plan component -> where it actually lives here
+docs/rocmLite-10.4.md the 10.4.x edition: lineage, bytecode strategy, component x target coverage
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file
-tools/               patcher, patch definitions, logic generator, target reporter
+tools/               patcher, patch definitions, logic generator, target reporter,
+                     edition_matrix (coverage), arch_caps (per-arch model), inspect_sdk (payload)
 runtime/             non-WMMA kernel + host dispatch bridge
 verify/              gates 0-3, plus the lean-build driver
 tests/               offline unit tests (run without ROCm)
