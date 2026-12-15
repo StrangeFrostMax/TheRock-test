@@ -44,6 +44,7 @@ struct Stats
     unsigned long long dispatched = 0;  ///< kernels launched
     unsigned long long rejected   = 0;  ///< calls declined (clean not_implemented)
     unsigned long long gemmCount  = 0;  ///< 1 per launched kernel, for crossed checks
+    unsigned long long captured   = 0;  ///< launches seen inside a stream capture (graph-friendly)
 };
 
 Stats stats();

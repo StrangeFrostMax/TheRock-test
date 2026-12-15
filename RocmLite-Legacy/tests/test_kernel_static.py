@@ -179,6 +179,22 @@ class DispatchTests(unittest.TestCase):
         self.assertIn("rdna2", block)
         self.assertNotIn("gcn4", block, "gfx803 has no dot2 and must not be selected")
 
+    def test_launch_path_is_graph_capture_aware(self):
+        """A synchronous D2H copy inside a capture is illegal, and silently serialises anyway."""
+        self.assertIn("hipStreamIsCapturing", self.text,
+                      "the fallback must know when a stream is being captured")
+        self.assertIn("stream capture with device-resident alpha/beta", self.text)
+
+    def test_only_scalar_reads_may_copy_to_the_host(self):
+        """Exactly two D2H copies, both of one alpha/beta scalar. A third means a stall crept in."""
+        self.assertEqual(self.text.count("hipMemcpy("), 2,
+                         "unexpected device-to-host copy in the launch path")
+
+    def test_pointer_classification_is_cached(self):
+        self.assertIn("classifyPointer", self.text)
+        self.assertIn("kSlots", self.text, "hipPointerGetAttributes must not run per launch")
+        self.assertIn("classifyPointer(alpha)", self.text)
+
     def test_dead_lds_helper_is_gone(self):
         for path in (DISPATCH, DISPATCH_HPP):
             self.assertNotIn("sharedMemBytesForTile", path.read_text(),
