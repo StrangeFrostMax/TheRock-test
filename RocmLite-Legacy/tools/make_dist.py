@@ -325,7 +325,7 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
             shutil.copytree(ROOT / sub, out / "rocmlite" / sub)
         (out / "rocmlite" / "docs").mkdir(parents=True, exist_ok=True)
         for doc in ("sdk.md", "rocmLite-10.4.md", "isa-dot-matrix.md", "wave-size.md",
-                    "audit-6way.md", "gcn4.md", "rocr.md"):
+                    "audit-6way.md", "gcn4.md", "rocr.md", "attention.md", "graphs.md"):
             shutil.copy2(ROOT / "docs" / doc, out / "rocmlite" / "docs" / doc)
 
         # SDK prefix files, with the destination left as a token the runner substitutes.
