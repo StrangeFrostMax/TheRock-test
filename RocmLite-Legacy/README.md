@@ -30,7 +30,8 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `tools/rll_patches.py` | 4 anchored, idempotent edits to TensileLite / hipBLASLt host code | `[repo-verified]` anchors taken verbatim from the pinned commit |
 | `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally |
 | `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803 | `[repo-verified]` 64 documents generated from a real shipped seed file, 0 schema failures |
-| `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM + packed fp16 (`v_dot2_f32_f16`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
+| `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM, packed fp16 (`v_dot2_f32_f16`) and int8 (`v_dot4_*`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
+| `runtime/dot_scalar.hpp` | The scalar integer dot primitives: exact semantics, shared by kernel and CPU model | `[host-verified]` compiled into `kernel_model_check` (28 checks), so fallback and model cannot drift |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
 | `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
@@ -233,6 +234,8 @@ docs/coverage.md     every master-plan component -> where it actually lives here
 docs/rocmLite-10.4.md the 10.4.x edition: lineage, bytecode strategy, component x target coverage
 docs/sdk.md          how RocmLite stands in for ROCm: prefix contents, feature routes, limits
 docs/audit-6way.md   six-way audit: what was wrong, the debate, what was fixed, what was not
+docs/isa-dot-matrix.md  which V_DOT instructions each target really has, checked against clang
+                     and LLVM, plus the claim-by-claim review of AMD's RDNA2 instruction notes
 compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim
 dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file

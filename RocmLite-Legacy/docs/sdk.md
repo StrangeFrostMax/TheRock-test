@@ -73,7 +73,7 @@ availability layer, and optimisation is the next phase.
 | MFMA GEMM (CDNA) | absent | **emulated** — VALU tiling in the hipBLASLt fallback (patch P4 + generated logic) |
 | WMMA / `rocWMMA` (RDNA3+) | absent | **emulated** — `compat/rocmlite/wmma.hpp`: same fragment/load/mma/store model over packed-fp16 VALU |
 | `v_dot2_f32_f16` fp16 dot | **present** (LLVM `Dot10` in ISA 10.3.0) | **native** — the packed fp16 kernel uses `__builtin_amdgcn_fdot2`; Tensile's own dot2 allowlist stays opt-in until its assembler path is exercised |
-| `v_dot4_u32_u8` / `v_dot4_i32_i8` int8 | **present** (`Dot7`, `Dot1` in ISA 10.3.0) | **ISA yes, kernel not written** — no int8 GEMM exists yet; an earlier claim of `v_mad_u32_u24` emulation was wrong twice over |
+| `v_dot4_u32_u8` / `v_dot4_i32_i8` int8 | **present** (`Dot7`, `Dot1` in ISA 10.3.0) | **native** — `gemmEpilogueKernelI8` accumulates four int8 per instruction; `K % 4 == 0`, `alpha == 1`, `beta == 0` and none/bias/relu epilogues only, everything else declined |
 | fp8 e4m3/e5m2 arithmetic | absent | **codecs + scaling implemented, GEMM NOT wired** — `numeric.hpp` converts and scales correctly, but nothing is hooked into hipBLASLt's datatype dispatch yet |
 | 2:4 structured sparsity (`hipSPARSELt`) | absent | **emulated** — `compat/rocmlite/sparse24.hpp`: keep compressed, expand into registers, dense VALU GEMM |
 | fast fp64 (CDNA-class rate) | ~1:16 of fp32 | **emulated** — `df64` two-float arithmetic (~48 significant bits), not IEEE double |

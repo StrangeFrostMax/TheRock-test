@@ -164,6 +164,13 @@ Priority is severity; confidence is separate. Every "fix" below is on this branc
   `rocmlite-sdk.json` verbatim, so an installed prefix reported `"prefix": "@PREFIX@"`.
 - **FIX.** The runner substitutes it too; the dist test asserts no token survives.
 
+**F12 closed on this branch:** the int8 route now runs `v_dot4_i32_i8` / `v_dot4_u32_u8` through
+`gemmEpilogueKernelI8`, with `K % 4 == 0` and integer alpha/beta restrictions enforced by the
+dispatcher rather than assumed, and the scalar fallback (`runtime/dot_scalar.hpp`) compiled by the
+CPU model so the shipped code is what the test exercises. The INT4 route (`v_dot8_*`) is
+implemented as helpers with its zero-padding contract tested, but has no kernel yet; see
+`docs/isa-dot-matrix.md` for the claim-by-claim source check.
+
 ### F14 — nothing stopped the next invented builtin · **P2** · confidence: high
 
 - **FACT.** F01 was found by reading, not by a test; the suite would have passed with the
@@ -171,6 +178,18 @@ Priority is severity; confidence is separate. Every "fix" below is on this branc
 - **FIX.** `tests/test_kernel_static.py` fails on any `__builtin_amdgcn_*` outside a verified
   table (with the feature that gates it), and strips comments so prose may still name the bad
   spelling while explaining it.
+
+### F16 — the packed loads depended on luck for alignment · **P1** · confidence: high
+
+- **FACT.** `__shared__ __half sA[...]` and `__shared__ signed char sA[...]` only guarantee the
+  natural alignment of their element type — 2 bytes and 1 byte. The kernels then do 4-byte
+  `half2` and dword loads out of them. An even/4-multiple padded stride guarantees every *row
+  start* is aligned relative to the base, but says nothing about the base itself: whether the
+  load was legal depended on the compiler's placement choice, which is not a contract.
+- **CONCLUSION.** This survived the previous pass because the review checked the stride and not
+  the base. It is the same class of bug as F02's alignment half, one level further out.
+- **FIX.** `__align__(16)` on all four shared tile declarations, and a static test that fails if
+  the qualifier disappears. The stride assertions stay — both are needed.
 
 ### F15 — two claims contradicted each other · **P3** · confidence: high
 
@@ -239,8 +258,8 @@ Executed in this environment (g++ 12, `-std=c++17 -O2 -Wall -Wextra -Werror`):
 | --- | --- | --- |
 | `tests/numeric_check.cpp` (fp8, bf16, df64, 2:4) | 1178 | PASS |
 | `tests/wmma_check.cpp` (rocWMMA-shaped tile algorithm, host mode) | 8 | PASS |
-| `tests/kernel_model_check.cpp` (staging/pairing + mutation check) | 20 | PASS |
-| `tests/run_tests.sh` (all offline suites) | 116 tests | PASS (11 skipped: PyYAML absent) |
+| `tests/kernel_model_check.cpp` (staging/pairing + mutation checks) | 28 | PASS |
+| `tests/run_tests.sh` (all offline suites) | 125 tests | PASS |
 
 **Not run, and not claimed:** the hipBLASLt kernel has never been through `hipcc`; no GEMM has
 executed on a GPU; no throughput number exists; `dist/` was rebuilt and its self-check passed,

@@ -38,6 +38,9 @@ class Caps:
     wave: int
     packed_f16: bool          # v_pk_*_f16 family: 2x fp16 math rate
     dot2_f16: str             # "yes" | "no" | "unverified" (LLVM FeatureDot10Insts)
+    dot4_i8: bool             # v_dot4_i32_i8 / v_dot4_u32_u8 (Dot1 / Dot7)
+    int4_dot8: bool           # v_dot8_i32_i4 / v_dot8_u32_u4 (Dot1 / Dot7)
+    mixed_dot_iu: bool        # v_dot4_i32_iu8 (Dot8: gfx11+) -- absent on every RDNA2 part
     dot4_i8: bool             # v_dot4_i32_i8 / v_dot8_i32_i4 (dp4a-style)
     mfma: bool                # CDNA matrix cores
     wmma: bool                # RDNA3+ wave-matrix cores
@@ -59,6 +62,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=False,
         dot2_f16="no",
         dot4_i8=False,
+        int4_dot8=False,
+        mixed_dot_iu=False,
         mfma=False,
         wmma=False,
         pcie_atomics="no",
@@ -77,6 +82,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=True,
         dot2_f16="no",
         dot4_i8=False,
+        int4_dot8=False,
+        mixed_dot_iu=False,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
@@ -90,6 +97,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=True,
         dot2_f16="yes",
         dot4_i8=True,
+        int4_dot8=True,
+        mixed_dot_iu=False,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
@@ -106,6 +115,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=True,
         dot2_f16="no",
         dot4_i8=False,
+        int4_dot8=False,
+        mixed_dot_iu=False,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
@@ -120,6 +131,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=True,
         dot2_f16="unverified",
         dot4_i8=False,
+        int4_dot8=False,
+        mixed_dot_iu=False,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
@@ -135,6 +148,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=True,
         dot2_f16="yes",
         dot4_i8=True,
+        int4_dot8=True,
+        mixed_dot_iu=False,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
@@ -151,6 +166,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=True,
         dot2_f16="yes",
         dot4_i8=True,
+        int4_dot8=True,
+        mixed_dot_iu=False,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
@@ -171,6 +188,8 @@ CAPS: Dict[str, Caps] = {
         packed_f16=True,
         dot2_f16="yes",
         dot4_i8=True,
+        int4_dot8=True,
+        mixed_dot_iu=True,     # Dot8: v_dot4_i32_iu8 / v_dot8_i32_iu4 are gfx11 and later
         mfma=False,
         wmma=True,
         pcie_atomics="yes",
@@ -323,6 +342,8 @@ def report(gfx: str) -> str:
         "packed-fp16" if c.packed_f16 else "no-packed-fp16",
         f"dp2a={c.dot2_f16}",
         "dp4a" if c.dot4_i8 else "no-dp4a",
+        "dp4"*0 + ("int4-dot8" if c.int4_dot8 else "no-int4-dot8"),
+        "mixed-IU-dot" if c.mixed_dot_iu else "no-mixed-IU-dot",
         "MFMA" if c.mfma else ("WMMA" if c.wmma else "no-matrix-cores"),
         f"pcie-atomics={c.pcie_atomics}",
         f"flat-scratch={c.flat_scratch}",

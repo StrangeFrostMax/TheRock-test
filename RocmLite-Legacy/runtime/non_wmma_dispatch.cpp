@@ -73,6 +73,21 @@ bool readScalarF32(const void* p, float& out)
     return true;
 }
 
+/// int8 GEMMs carry int32 alpha/beta, not float. Same device-or-host rule as above.
+bool readScalarI32(const void* p, int& out)
+{
+    if(p == nullptr)
+        return false;
+
+    hipPointerAttribute_t attr{};
+    hipError_t            err = hipPointerGetAttributes(&attr, p);
+    if(err == hipSuccess && attr.type == hipMemoryTypeDevice)
+        return hipMemcpy(&out, p, sizeof(int), hipMemcpyDeviceToHost) == hipSuccess;
+
+    out = *static_cast<const int*>(p);
+    return true;
+}
+
 bool layoutIsColumnMajor(rocblaslt_matrix_layout layout)
 {
     // ADAPT-2, part 1: field name for the storage order of a matrix layout.
@@ -199,6 +214,73 @@ bool deviceIsLegacyValuTarget()
 bool archHasDot2(ValuArch arch)
 {
     return arch == ValuArch::gcn51 || arch == ValuArch::rdna1 || arch == ValuArch::rdna2;
+}
+
+/// v_dot4_i32_i8 (dot1-insts) and v_dot4_u32_u8 (dot7-insts) are both in ISA 10.3.0, and gfx906
+/// has them too; gfx900 and gfx803 have neither. Used for logging and for the capability answer
+/// -- correctness does not depend on it, because the scalar fallback computes the same function.
+bool archHasDot4(ValuArch arch)
+{
+    return arch == ValuArch::gcn51 || arch == ValuArch::rdna1 || arch == ValuArch::rdna2;
+}
+
+/// v_dot8_i32_i4 / v_dot8_u32_u4 (INT4) sit on the same features as dot4 above. The *mixed*
+/// signedness variants (v_dot4_i32_iu8 / v_dot8_i32_iu4) need dot8-insts, which is gfx11+: no
+/// RDNA2 target has them, which is why 4-bit weights are widened to int8 here rather than
+/// feeding a W4A8 dot directly.
+bool archHasInt4Dot8(ValuArch arch)
+{
+    return archHasDot4(arch);
+}
+
+template <typename T8>
+bool launchInt8(const void*  A,
+                const void*  B,
+                void*        D,
+                const void*  bias,
+                int64_t      m,
+                int64_t      n,
+                int64_t      k,
+                int64_t      lda,
+                int64_t      ldb,
+                int64_t      ldd,
+                int64_t      batchStrideA,
+                int64_t      batchStrideB,
+                int64_t      batchStrideD,
+                int64_t      batch,
+                bool         transA,
+                bool         transB,
+                bool         relu,
+                hipStream_t  stream)
+{
+    const int gridX = static_cast<int>((n + kBlockN - 1) / kBlockN);
+    const int gridY = static_cast<int>((m + kBlockM - 1) / kBlockM);
+    const int gridZ = static_cast<int>(batch);
+    if(gridX <= 0 || gridY <= 0 || gridZ <= 0 || gridY > 65535 || gridZ > 65535)
+        return false;
+
+    dim3 grid(gridX, gridY, gridZ);
+    dim3 block(256);
+
+    gemmEpilogueKernelI8<T8, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
+        static_cast<const T8*>(A),
+        static_cast<const T8*>(B),
+        static_cast<int*>(D),
+        static_cast<const int*>(bias),
+        static_cast<int>(m),
+        static_cast<int>(n),
+        static_cast<int>(k),
+        static_cast<int>(lda),
+        static_cast<int>(ldb),
+        static_cast<int>(ldd),
+        transA,
+        transB,
+        relu,
+        static_cast<long long>(batchStrideA),
+        static_cast<long long>(batchStrideB),
+        static_cast<long long>(batchStrideD));
+
+    return hipPeekAtLastError() == hipSuccess;
 }
 
 template <typename TIn, typename TOut>
@@ -395,6 +477,57 @@ bool tryDispatch(rocblaslt_handle        handle,
                                                                          : nullptr;
 
     bool launched = false;
+
+    // ---- int8: A,B int8, C/D int32, int32 alpha/beta -------------------------------------
+    if(typeA == HIP_R_8I || typeA == HIP_R_8U)
+    {
+        if(typeC != HIP_R_32I || typeD != HIP_R_32I)
+            return reject("int8 GEMM needs int32 output");
+        if(k % 4 != 0)
+            return reject("int8 dot4 path needs K % 4 == 0");
+        if(k > INT32_MAX / 4)
+            return reject("int8 K exceeds the tiled accumulation length");
+        // Only the exact epilogues. Gelu/silu on an int32 accumulator is not something
+        // hipBLASLt defines, and guessing a rounding here would be invention.
+        if(ep != Epilogue::None && ep != Epilogue::Bias && ep != Epilogue::Relu
+           && ep != Epilogue::BiasRelu)
+            return reject("int8 fallback supports only none/bias/relu/bias+relu");
+
+        int alphaI = 1;
+        int betaI  = 0;
+        if(!readScalarI32(alpha, alphaI))
+            return reject("unreadable int32 alpha");
+        if(beta != nullptr && C != nullptr && !readScalarI32(beta, betaI))
+            return reject("unreadable int32 beta");
+        // Scaling by alpha/beta on an integer accumulator has no single correct answer without
+        // knowing the caller's saturation intent, so it is declined rather than approximated.
+        if(alphaI != 1 || betaI != 0)
+            return reject("int8 alpha/beta scaling is not implemented exactly");
+
+        const bool hasBiasEp = (ep == Epilogue::Bias || ep == Epilogue::BiasRelu);
+        const bool reluEp    = (ep == Epilogue::Relu || ep == Epilogue::BiasRelu);
+        if(hasBiasEp && biasType != HIP_R_32I)
+            return reject("int8 bias must be int32");
+
+        const void* i8Bias = hasBiasEp ? matmul_descr->bias : nullptr;
+        if(hasBiasEp && i8Bias == nullptr)
+            return reject("bias epilogue without a bias pointer");
+
+        launched = (typeA == HIP_R_8I)
+                       ? launchInt8<signed char>(A, B, D, i8Bias, m, n, k, lda, ldb, ldd,
+                                                 batchStrideA, batchStrideB, batchStrideD, batch,
+                                                 transA, transB, reluEp, stream)
+                       : launchInt8<unsigned char>(A, B, D, i8Bias, m, n, k, lda, ldb, ldd,
+                                                   batchStrideA, batchStrideB, batchStrideD, batch,
+                                                   transA, transB, reluEp, stream);
+        if(!launched)
+            return reject("int8 kernel launch failed");
+
+        gDispatched.fetch_add(1, std::memory_order_relaxed);
+        gGemm.fetch_add(static_cast<unsigned long long>(batch), std::memory_order_relaxed);
+        return true;
+    }
+
     if(typeA == HIP_R_16F && typeD == HIP_R_16F)
         launched = launchTyped<__half, __half>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
                                                batchStrideA, batchStrideB, batchStrideC,

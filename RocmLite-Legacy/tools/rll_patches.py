@@ -276,6 +276,13 @@ P4_FALLBACK = Patch(
             note="host dispatch declaration",
         ),
         Edit(
+            id="P4f2-dot-primitives",
+            path="library/src/amd_detail/rocblaslt/src/dot_scalar.hpp",
+            op=Op.CREATE,
+            new=_runtime("dot_scalar.hpp"),
+            note="scalar integer dot fallbacks, included by the kernel header",
+        ),
+        Edit(
             id="P4f-dispatch-source",
             path="library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.cpp",
             op=Op.CREATE,

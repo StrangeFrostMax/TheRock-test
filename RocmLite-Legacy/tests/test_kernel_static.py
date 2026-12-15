@@ -36,6 +36,13 @@ def strip_comments(text: str) -> str:
 #: Builtins verified to exist in clang, with the LLVM feature that gates each one.
 ALLOWED_BUILTINS = {
     "__builtin_amdgcn_fdot2": "dot10-insts (v_dot2_f32_f16 / v_dot2acc_f32_f16)",
+    "__builtin_amdgcn_sdot4": "dot1-insts (v_dot4_i32_i8)",
+    "__builtin_amdgcn_udot4": "dot7-insts (v_dot4_u32_u8)",
+    "__builtin_amdgcn_sdot8": "dot1-insts (v_dot8_i32_i4)",
+    "__builtin_amdgcn_udot8": "dot7-insts (v_dot8_u32_u4)",
+    # __builtin_amdgcn_sudot4/sudot8 (dot8-insts) are absent on purpose: gfx11 only, and this
+    # project targets gfx8/gfx9/gfx10. Adding one here without a gfx11 target would be a claim
+    # nobody could test.
 }
 
 
@@ -89,6 +96,56 @@ class Dot2StagingTests(unittest.TestCase):
     def test_half2_loads_are_aligned_by_construction(self):
         self.assertIn("(BLOCK_K + 2) % 2 == 0", self.text,
                       "an odd padded stride would put half2 loads on 2-byte alignment")
+        # The stride only helps if the base is aligned: __half is guaranteed 2-byte alignment
+        # only, so a 4-byte half2 load needs the qualifier.
+        for decl in ("__align__(16) __half sA", "__align__(16) __half sBt"):
+            self.assertIn(decl, self.text, "unaligned base would make every half2 load illegal")
+
+
+class Int8Tests(unittest.TestCase):
+    """The int8 dot4 path: same class of mistake as F02, so the same kind of guard."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kernel = KERNEL.read_text()
+        cls.dispatch = DISPATCH.read_text()
+
+    def test_k_step_is_a_multiple_of_four(self):
+        self.assertIn("BLOCK_K % 4 == 0", self.kernel,
+                      "a dot4 group that straddles the tile boundary would read the next tile")
+
+    def test_dword_loads_stay_aligned(self):
+        self.assertIn("(BLOCK_K + 4) % 4 == 0", self.kernel,
+                      "the +4 pad must keep every k%4==0 address 4-byte aligned")
+        for decl in ("__align__(16) T8 sA", "__align__(16) T8 sBt"):
+            self.assertIn(decl, self.kernel,
+                          "a byte array is 1-byte aligned by default; dword LDS loads need more")
+
+    def test_b_is_staged_transposed_for_int8_too(self):
+        self.assertIn("sBt[c][r]", self.kernel, "int8 B tile must transpose on the way in")
+        self.assertIn("&sBt[tx * TN + n][k]", self.kernel,
+                      "the packed pair must come from four K values of one column")
+
+    def test_signed_and_unsigned_are_separate_instructions(self):
+        self.assertIn("rllSdot4", self.kernel)
+        self.assertIn("rllUdot4", self.kernel)
+        self.assertIn("std::is_same<T8, signed char>::value", self.kernel)
+
+    def test_dispatcher_refuses_what_it_cannot_do_exactly(self):
+        self.assertIn("k % 4 != 0", self.dispatch)
+        self.assertIn("alphaI != 1 || betaI != 0", self.dispatch,
+                      "integer alpha/beta scaling has no defined rounding here")
+        self.assertIn("int8 GEMM needs int32 output", self.dispatch)
+        self.assertIn("int8 fallback supports only none/bias/relu/bias+relu", self.dispatch)
+
+    def test_int8_path_is_actually_launched(self):
+        self.assertIn("launchInt8<signed char>", self.dispatch)
+        self.assertIn("gemmEpilogueKernelI8<", self.dispatch)
+
+    def test_no_mixed_signedness_dot_is_claimed(self):
+        for path in (KERNEL, ROOT / "runtime" / "dot_scalar.hpp"):
+            self.assertNotIn("sudot4", strip_comments(path.read_text()),
+                             "mixed IU dot needs dot8-insts (gfx11); none of our targets have it")
 
 
 class DispatchTests(unittest.TestCase):
@@ -109,6 +166,11 @@ class DispatchTests(unittest.TestCase):
     def test_device_is_queried_not_assumed(self):
         self.assertIn("hipGetDevice(&device)", self.text,
                       "a handle on device != 0 must not be classified as device 0")
+
+    def test_int4_dot8_capability_matches_dot4(self):
+        self.assertIn("archHasInt4Dot8", self.text)
+        block = self.text.split("bool archHasInt4Dot8", 1)[1].split("}", 1)[0]
+        self.assertIn("archHasDot4", block)
 
     def test_dot2_capability_is_decided_per_arch(self):
         self.assertIn("archHasDot2", self.text)
