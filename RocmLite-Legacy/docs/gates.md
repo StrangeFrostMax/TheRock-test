@@ -189,6 +189,13 @@ Deliberately **not** taken, with the reason:
   GPU, and it needs a GPU. It is recorded in `docs/graphs.md` as the method for gate 1, not claimed
   as a gate that has run.
 
+## What is pending, in one place
+
+`docs/pending.md` is generated from the tests and the pages: every check that skips in this
+environment with its reason and the command that would run it, every gate with what it needs, and
+every conditional next step the pages state. It exists because "pending" was spread across nine
+documents and a reader could not tell which of the four gates had ever run.
+
 ## What none of this proves
 
 - That `rocisa` accepts any gfx10.3 instruction the generator emits (`P2` is opt-in for
