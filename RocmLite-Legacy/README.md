@@ -37,7 +37,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
 | `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
-| `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, device kernel | `[host-verified]` 32 checks against a double reference; device kernel needs `hipcc` + GPU |
+| `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, int8/int4 KV cache, device kernel | `[host-verified]` 45 checks against a double reference; device kernel needs `hipcc` + GPU |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/wave_audit.py` | Wave-width audit: no `warpSize`, no wave intrinsics, no hardcoded lanes; capability model checked against MOAT's arch table | `[host-verified]` 7 tests, including a planted-fault self-test |
 | `tools/sdk_plan.py` | The drop-in prefix: real `THEROCK_ENABLE_*` flags, target list, env, version stamp | `[repo-verified]` flags cross-checked against the tree; inert flags are flagged |

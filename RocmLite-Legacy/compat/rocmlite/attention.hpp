@@ -24,6 +24,8 @@
 //   * ALiBi-style per-head linear position bias
 //   * prefill (q_len > 1) and decode (q_len == 1)
 //   * contiguous KV, and paged KV through a block table (vLLM-style)
+//   * **int8 and int4 KV cache**: 4x and 8x less memory than fp32, dequantised inside the
+//     score, with the same masks, bias, paging and capture behaviour as the fp32 path
 //   * chunked prefill: q_offset / kv_offset place the tile inside a longer sequence
 //   * any head_dim up to RLL_ATTENTION_MAX_HEAD_DIM, any sequence length
 //
@@ -71,6 +73,36 @@ enum class AttentionMask : int
     custom = 3,
 };
 
+/// Storage format of the K/V cache. fp32 is the plain path; u8 and u4 are asymmetric
+/// quantisation with a per-row (per kv head, per token) or uniform scale and a zero point.
+///
+/// The memory argument is the reason this exists: at 8 kv heads, head_dim 128 and 32k tokens a
+/// K+V cache is 256 MiB in fp32, 64 MiB in int8 and 32 MiB in int4. Attention quality is a
+/// separate question the caller answers by choosing the scale and zero point; this header only
+/// guarantees that the dequantisation is exact and that the mask/bias/gather still apply.
+enum class KvDtype : int
+{
+    f32 = 32,
+    u8  = 8,
+    u4  = 4,
+};
+
+/// Bytes per stored element, for sizing the cache a caller has to allocate.
+inline int rllKvBytesPerElement(KvDtype d)
+{
+    return d == KvDtype::f32 ? 4 : (d == KvDtype::u8 ? 1 : 0);  // u4 packs two per byte
+}
+
+/// Bytes for one row of `head_dim` elements.
+inline int rllKvRowBytes(KvDtype d, int head_dim)
+{
+    if(d == KvDtype::f32)
+        return head_dim * 4;
+    if(d == KvDtype::u8)
+        return head_dim;
+    return (head_dim + 1) / 2;  // two nibbles per byte, low nibble first
+}
+
 struct AttentionParams
 {
     int q_len    = 0;   ///< query rows in this call
@@ -91,6 +123,25 @@ struct AttentionParams
     int           window = 0;  ///< sliding: keep kv within `window` positions of q (inclusive)
     const float*  alibi_slope = nullptr;  ///< per-q-head slope; bias is slope * (kv_pos - q_pos)
     const std::uint8_t* custom_mask = nullptr;  ///< [qi * kv_len + j], 0 = masked
+
+    /// Quantised KV. When `kv_dtype` is not f32, `k`/`v` point at the packed buffers, and the
+    /// scale is either uniform (`kv_scale_per_row == 0`, index 0) or per (kv head, token)
+    /// (`kv_scale_per_row != 0`, index `kvh * kv_len + j`).
+    ///
+    /// Dequantisation is asymmetric: value = (stored - zero) * scale. The kernel does not
+    /// materialise a dequantised row -- it folds the zero point into a correction term, so the
+    /// score is `scale_qk * k_scale * (sum(q * stored) - k_zero * sum(q))` and the V accumulation
+    /// subtracts one running `sum(w * v_scale * v_zero)` at the end. That keeps one thread's
+    /// register use the same as the fp32 path instead of doubling it with scratch rows.
+    KvDtype      kv_dtype         = KvDtype::f32;
+    const float* k_scale          = nullptr;
+    const float* v_scale          = nullptr;
+    /// One flag for both caches: K and V are the same shape and normally come from the same
+    /// quantiser. When set, **both** `k_scale` and `v_scale` must point at `kv_heads * kv_len`
+    /// floats -- a uniform buffer here is an out-of-bounds read (a real one, caught with ASan).
+    int          kv_scale_per_row = 0;
+    int          k_zero           = 0;  // 0..255 for u8, 0..15 for u4
+    int          v_zero           = 0;
 
     /// Paged KV. When `block_table` is non-null, logical kv index j lives at physical slot
     /// `block_table[j / block_size] * block_size + (j % block_size)`, and the KV buffer holds
@@ -142,19 +193,54 @@ RLL_ATT_DEVICE const float* rllKvRow(const float* base, const AttentionParams& p
     return base + (static_cast<std::size_t>(kvh) * capacity + phys) * hd;
 }
 
+/// Row pointer for a quantised cache: same indexing rule as rllKvRow, scaled by the row size.
+RLL_ATT_DEVICE const std::uint8_t* rllKvRowBytes(const void* base, const AttentionParams& p,
+                                                 int kvh, int j)
+{
+    const std::size_t rowBytes = static_cast<std::size_t>(rllKvRowBytes(p.kv_dtype, p.head_dim));
+    std::size_t       linear;
+    if(p.block_table == nullptr)
+    {
+        linear = static_cast<std::size_t>(kvh) * p.kv_len + j;
+    }
+    else
+    {
+        const int phys = p.block_table[j / p.block_size] * p.block_size + (j % p.block_size);
+        linear = static_cast<std::size_t>(kvh) * (static_cast<std::size_t>(p.num_blocks) * p.block_size)
+                 + phys;
+    }
+    return static_cast<const std::uint8_t*>(base) + linear * rowBytes;
+}
+
+/// Uniform scale (index 0) or per (kv head, token) scale.
+RLL_ATT_DEVICE float rllKvScale(const float* scales, const AttentionParams& p, int kvh, int j)
+{
+    if(scales == nullptr)
+        return 1.0f;
+    return scales[p.kv_scale_per_row ? (kvh * p.kv_len + j) : 0];
+}
+
+/// One stored element of a quantised row: low nibble first for u4.
+RLL_ATT_DEVICE int rllKvElement(const std::uint8_t* row, int d, KvDtype dt)
+{
+    if(dt == KvDtype::u8)
+        return row[d];
+    return (row[d >> 1] >> ((d & 1) * 4)) & 0xF;
+}
+
 /// One query row of attention, streaming over kv.
 ///
 /// `acc` must hold `head_dim` floats of scratch (the running output accumulator). The recurrence is
 /// the standard online-softmax one, so the result is independent of how kv is tiled.
-RLL_ATT_DEVICE void rllAttentionRow(const float* q_row, const float* k, const float* v,
+RLL_ATT_DEVICE void rllAttentionRow(const float* q_row, const void* k, const void* v,
                                     float* out_row, const AttentionParams& p, int qh, int qi,
                                     float* acc)
 {
     const int hd  = p.head_dim;
     const int kvh = rllKvHead(p, qh);
 
-    const float slope  = (p.alibi_slope != nullptr) ? p.alibi_slope[qh] : 0.0f;
-    const int   q_pos  = p.q_offset + qi;
+    const float slope = (p.alibi_slope != nullptr) ? p.alibi_slope[qh] : 0.0f;
+    const int   q_pos = p.q_offset + qi;
 
     for(int d = 0; d < hd; ++d)
         acc[d] = 0.0f;
@@ -162,36 +248,100 @@ RLL_ATT_DEVICE void rllAttentionRow(const float* q_row, const float* k, const fl
     float m = -INFINITY;  // running max
     float l = 0.0f;       // running denominator
 
-    for(int j = 0; j < p.kv_len; ++j)
+    if(p.kv_dtype == KvDtype::f32)
     {
-        const int kv_pos = p.kv_offset + j;
-        if(!rllAttentionAllowed(p, qi, j, q_pos, kv_pos))
-            continue;
-
-        const float* kj = rllKvRow(k, p, kvh, j);
-        float        s  = 0.0f;
-        for(int d = 0; d < hd; ++d)
-            s += q_row[d] * kj[d];
-        s *= p.scale;
-        if(p.alibi_slope != nullptr)
-            s += slope * static_cast<float>(kv_pos - q_pos);
-
-        // Streaming softmax: rescale the accumulator when a new maximum arrives. With m == -inf
-        // the first term contributes 0 to the accumulator and 0 to l, which is exactly right.
-        if(s > m)
+        const float* kf = static_cast<const float*>(k);
+        const float* vf = static_cast<const float*>(v);
+        for(int j = 0; j < p.kv_len; ++j)
         {
-            const float corr = RLL_ATT_EXP(m - s);
-            l                = l * corr;
+            const int kv_pos = p.kv_offset + j;
+            if(!rllAttentionAllowed(p, qi, j, q_pos, kv_pos))
+                continue;
+
+            const float* kj = rllKvRow(kf, p, kvh, j);
+            float        s  = 0.0f;
             for(int d = 0; d < hd; ++d)
-                acc[d] *= corr;
-            m = s;
+                s += q_row[d] * kj[d];
+            s *= p.scale;
+            if(p.alibi_slope != nullptr)
+                s += slope * static_cast<float>(kv_pos - q_pos);
+
+            if(s > m)
+            {
+                const float corr = RLL_ATT_EXP(m - s);
+                l                = l * corr;
+                for(int d = 0; d < hd; ++d)
+                    acc[d] *= corr;
+                m = s;
+            }
+
+            const float  w  = RLL_ATT_EXP(s - m);
+            const float* vj = rllKvRow(vf, p, kvh, j);
+            l += w;
+            for(int d = 0; d < hd; ++d)
+                acc[d] += w * vj[d];
+        }
+    }
+    else
+    {
+        // Quantised cache. The zero points are folded out instead of being subtracted per element:
+        //   score = scale * k_scale_j * (sum(q * stored_k) - k_zero * sum(q))
+        //   out   = (sum_j w_j*v_scale_j*(stored_v - v_zero)) / l   -> one running correction
+        // which keeps the register footprint identical to the fp32 path.
+        float sumq = 0.0f;
+        for(int d = 0; d < hd; ++d)
+            sumq += q_row[d];
+
+        float vcorr = 0.0f;  // running sum_j w * v_scale * v_zero
+
+        for(int j = 0; j < p.kv_len; ++j)
+        {
+            const int kv_pos = p.kv_offset + j;
+            if(!rllAttentionAllowed(p, qi, j, q_pos, kv_pos))
+                continue;
+
+            const std::uint8_t* kj  = rllKvRowBytes(k, p, kvh, j);
+            const float         ksc = rllKvScale(p.k_scale, p, kvh, j);
+
+            float dot = 0.0f;
+            for(int d = 0; d < hd; ++d)
+                dot += q_row[d] * static_cast<float>(rllKvElement(kj, d, p.kv_dtype));
+
+            float s = p.scale * ksc * (dot - static_cast<float>(p.k_zero) * sumq);
+            if(p.alibi_slope != nullptr)
+                s += slope * static_cast<float>(kv_pos - q_pos);
+
+            if(s > m)
+            {
+                const float corr = RLL_ATT_EXP(m - s);
+                l                = l * corr;
+                vcorr            = vcorr * corr;
+                for(int d = 0; d < hd; ++d)
+                    acc[d] *= corr;
+                m = s;
+            }
+
+            const float w  = RLL_ATT_EXP(s - m);
+            const float wv = w * rllKvScale(p.v_scale, p, kvh, j);
+            const std::uint8_t* vj = rllKvRowBytes(v, p, kvh, j);
+
+            l += w;
+            vcorr += wv * static_cast<float>(p.v_zero);
+            for(int d = 0; d < hd; ++d)
+                acc[d] += wv * static_cast<float>(rllKvElement(vj, d, p.kv_dtype));
         }
 
-        const float w     = RLL_ATT_EXP(s - m);
-        const float* vj   = rllKvRow(v, p, kvh, j);
-        l += w;
+        if(l == 0.0f)
+        {
+            for(int d = 0; d < hd; ++d)
+                out_row[d] = 0.0f;
+            return;
+        }
+
+        const float inv = 1.0f / l;
         for(int d = 0; d < hd; ++d)
-            acc[d] += w * vj[d];
+            out_row[d] = (acc[d] - vcorr) * inv;
+        return;
     }
 
     // Every position masked is possible (a kv window that ends before the query begins). Attention
@@ -220,8 +370,8 @@ RLL_ATT_DEVICE void rllAttentionRow(const float* q_row, const float* k, const fl
 //   out : same layout as q
 #if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
 __global__ __launch_bounds__(64) void rllAttentionKernel(const float* __restrict__ q,
-                                                         const float* __restrict__ k,
-                                                         const float* __restrict__ v,
+                                                         const void* __restrict__ k,
+                                                         const void* __restrict__ v,
                                                          float* __restrict__ out,
                                                          AttentionParams p)
 {

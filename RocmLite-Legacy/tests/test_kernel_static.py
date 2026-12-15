@@ -173,7 +173,8 @@ class GraphContractTests(unittest.TestCase):
                 self.assertNotIn(call, text, f"{path.name} uses {call}, which cannot be captured")
 
     def test_kernels_do_no_dynamic_allocation(self):
-        for path in sorted((ROOT / "runtime").glob("*.hpp")):
+        device_headers = list((ROOT / "runtime").glob("*.hpp")) + list(COMPAT.glob("*.hpp"))
+        for path in sorted(device_headers):
             text = strip_comments(path.read_text())
             for call in ("malloc(", "new ", "hipMalloc", "free("):
                 self.assertNotIn(call, text, f"{path.name} allocates while launching")
@@ -184,6 +185,11 @@ class GraphContractTests(unittest.TestCase):
             self.assertNotIn(include, text,
                              "attention.hpp must stay HIP-free so the host tests can run it")
         self.assertIn("ROCMLITE_ATTENTION_HOST", text)
+
+    def test_attention_path_has_no_stream_api(self):
+        text = strip_comments((COMPAT / "attention.hpp").read_text())
+        for call in CAPTURE_HOSTILE:
+            self.assertNotIn(call, text, f"attention.hpp uses {call}; the kernel must stay pure")
 
     def test_attention_kernel_needs_no_barrier(self):
         text = strip_comments((COMPAT / "attention.hpp").read_text())
