@@ -197,7 +197,8 @@ bool convForwardF16(const Conv2dParams&   p,
     const int hasBias = (bias != nullptr) ? 1 : 0;
     const bool ok = submit(p, ConvPass::fwd, currentDevice(), [&](const ConvLaunchPlan& plan) {
         RLL_CONV_LAUNCH(rllConvKernelF16, plan.gridX, plan.gridY, plan.gridZ, plan.block,
-                        plan.shared, stream, in16, filter16, p, plan.g, plan.t, hasBias, bias, relu,
+                        plan.shared16, stream, in16, filter16, p, plan.g, plan.t, hasBias,
+                        bias, relu,
                         out);
     });
     if(ok)

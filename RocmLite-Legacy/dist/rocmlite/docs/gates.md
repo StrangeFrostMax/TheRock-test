@@ -72,7 +72,8 @@ is neither `gfx1031` nor `gfx803`, so it cannot produce a green tick on unrelate
 ## What is verified *in this repository*, instead
 
 Since gates 1-3 cannot run here, the things that can be verified are verified, by
-`tests/run_tests.sh` (49 tests, ~3 s, no ROCm; 10 of them skip if PyYAML is absent):
+`tests/run_tests.sh` (213 tests, ~80 s, no ROCm; the ones that skip do so for a missing
+PyYAML or a missing host compiler):
 
 | Claim | Test |
 | --- | --- |
@@ -101,7 +102,7 @@ Last run of that sequence, at the pinned commit: all anchors PENDING (applicable
 APPLIED and idempotent on a second run; 64 logic documents generated (20 gfx1031, 20
 gfx906, 16 gfx900, 8 gfx803), 0 schema failures; the patched Python passes `py_compile`.
 
-## The fallback layer's arithmetic (the only executed gate)
+## The fallback layer's arithmetic (the first executed gate)
 
 `compat/rocmlite/{numeric,sparse24}.hpp` and the host mode of `wmma.hpp` are plain C++, so
 `tests/test_numeric.py` compiles them with g++ and runs the checks against independent
@@ -112,6 +113,25 @@ cancellation case fp32 cannot survive, and the 2:4 codec against the dense tenso
 
 What it proves: the arithmetic semantics of the fallback layer. What it does not: that the
 device kernels select the intended instructions, or that anything is fast.
+
+## The convolution kernels, executed on the host
+
+The second executed gate, added because "the kernels have never run" was true for too long:
+`tests/kernel_emul_check.cpp` compiles the literal kernel bodies against an emulating stub HIP
+runtime (`tests/hip_stub`, `-DRLL_HIP_EMULATE`) -- `threadIdx`/`blockIdx` as `thread_local`, a
+counting barrier for `__syncthreads()`, two flat 64 kB LDS buffers -- and drives one host thread per
+lane. 70 checks: forward, fp16, dgrad and wgrad against independent double references, both wave
+sizes, NCHW and NHWC, groups, depthwise, stride, bias+ReLU, a 100-channel layer with two column
+blocks, and a poison-the-LDS check that fails if a kernel touches a byte past `plan.shared` (or
+`plan.shared16`). Guards: four mutations applied to a copy of `compat/rocmlite/` must fail, and the
+schedule runs clean under ThreadSanitizer (with the barrier removed, ThreadSanitizer reports four
+races). It found the fp16 launch asking the driver for the fp32 LDS size, which is twice what the
+kernel touches.
+
+What it proves: the kernel bodies compute the right numbers, stay inside their LDS request, and hand
+buffers over without a race. What it does not: anything about a wavefront -- there are no lanes, no
+LDS banks, no scheduler, and the barrier is stronger than hardware's. It is **not** a GPU run, and
+`docs/conv.md` says so where the numbers are.
 
 ## The kernel-model gate
 

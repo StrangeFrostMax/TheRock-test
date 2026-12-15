@@ -73,6 +73,17 @@ void test_forward_plan() {
     check(plan.shared <= rocmlite::RLL_CONV_LDS_BUDGET,
           "and it stays inside the picker's budget", double(plan.shared));
 
+    // The fp16 kernel stages halves into the same index arithmetic, so its request is half -- and
+    // the launcher has to send *that* one. Asking the driver for the fp32 size is not a wrong
+    // answer, it is a needlessly doubled LDS footprint, which costs resident blocks on hardware.
+    check(plan.shared16 == plan.shared / 2,
+          "the fp16 launch's LDS request is half the fp32 one for the same tile",
+          double(plan.shared16));
+    check(plan.shared16 == static_cast<std::size_t>(rocmlite::rllConvLdsBytes(t, 2, 2)),
+          "and it is what two half-precision buffers actually need", double(plan.shared16));
+    check(plan.shared16 > 0, "and it is not zero -- an empty request would be a lie too",
+          double(plan.shared16));
+
     // Coverage, both directions, per axis.
     check(plan.gridZ == static_cast<unsigned>(p.groups), "gridZ is one block per group", plan.gridZ);
     check(plan.gridX * plan.t.bn >= static_cast<unsigned>(g.k_per_group),
@@ -83,6 +94,20 @@ void test_forward_plan() {
           "gridY covers every output pixel", double(plan.gridY * plan.t.bm));
     check((plan.gridY - 1) * plan.t.bm < static_cast<unsigned>(g.m),
           "and no row block is entirely wasted", double((plan.gridY - 1) * plan.t.bm));
+}
+
+//: A tile big enough that halving the request is a visible number, not a rounding.
+void test_the_fp16_request_halves_a_big_tile() {
+    Conv2dParams p = base();
+    p.n = 1; p.c = 64; p.h = 33; p.w = 33; p.k = 64; p.r = 3; p.s = 3;
+    ConvLaunchPlan plan;
+    check(rocmlite::rllConvPlanPass(p, 64, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::fwd, &plan),
+          "a 64-channel 33x33 layer plans on wave64");
+    check(plan.shared - plan.shared16 == plan.shared16,
+          "and there the two requests differ by exactly the tile's weight in bytes",
+          double(plan.shared - plan.shared16));
+    check(plan.shared16 * 2 == plan.shared && plan.shared16 < plan.shared,
+          "so the fp16 kernel asks for half of what the fp32 one does");
 }
 
 //: wave64 and wave32 pick different tiles, and the plan follows whichever it is given.
@@ -344,6 +369,7 @@ void test_the_grid_partitions_the_output() {
 
 int main() {
     test_forward_plan();
+    test_the_fp16_request_halves_a_big_tile();
     test_wave_selects_the_tile();
     test_backward_plans();
     test_refusals();

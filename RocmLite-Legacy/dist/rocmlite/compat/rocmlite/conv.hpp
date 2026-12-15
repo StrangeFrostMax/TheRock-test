@@ -259,11 +259,16 @@ RLL_CONV_DEVICE bool rllConvInt8Allowed(const ConvGemmShape& g)
 // tests prove only that every choice computes the same convolution and that the LDS fits.
 // ------------------------------------------------------------------------------------------------
 
-RLL_CONV_DEVICE int rllConvLdsBytes(const ConvTile& t, int buffers = 1)
+RLL_CONV_DEVICE int rllConvLdsBytes(const ConvTile& t, int buffers = 1, int elemBytes = 4)
 {
     // +1 per row is the bank-conflict pad the staging loops already use; `buffers` is 2 when the
     // kernel double-buffers (stage the next K tile while multiplying the current one).
-    return (t.bm * (t.bk + 1) + t.bk * (t.bn + 1)) * 4 * buffers;
+    //
+    // `elemBytes` exists because the fp16 kernel stages *halves* into the same index arithmetic
+    // (`rllConvBufA16` offsets in unsigned shorts), so it needs half the bytes for the same tile.
+    // Requesting the fp32 size there asked the driver for twice what the kernel touches, which on
+    // hardware is a doubled LDS footprint for no data -- it costs resident blocks, not correctness.
+    return (t.bm * (t.bk + 1) + t.bk * (t.bn + 1)) * elemBytes * buffers;
 }
 
 /// LDS per CU. Both targets have 64 kB (GCN3 ISA 1.1 rev 1.1 section 2.3.1, "LDS 64 kB"; RDNA2 is
@@ -368,7 +373,8 @@ struct ConvLaunchPlan
     unsigned      gridX  = 0;  ///< fwd/dgrad: columns / bn;  wgrad: reduction width / bn
     unsigned      gridY  = 0;  ///< fwd/dgrad: rows / bm;     wgrad: output channels / bm
     unsigned      gridZ  = 0;  ///< groups
-    std::size_t   shared = 0;  ///< dynamic LDS bytes, two buffers
+    std::size_t   shared = 0;  ///< dynamic LDS bytes, two buffers, fp32 stages
+    std::size_t   shared16 = 0;  ///< the same tile with fp16 stages: half of `shared`
     int           wave   = 0;
     const char*   reject = nullptr;  ///< why the plan cannot be launched, or nullptr
 };
@@ -395,7 +401,8 @@ RLL_CONV_DEVICE bool rllConvPlanPass(const Conv2dParams& p, int wave, std::size_
     }
     plan->t      = rllConvPickTile(wave, plan->g, 2);
     plan->block  = 256;
-    plan->shared = static_cast<std::size_t>(rllConvLdsBytes(plan->t, 2));
+    plan->shared   = static_cast<std::size_t>(rllConvLdsBytes(plan->t, 2));
+    plan->shared16 = static_cast<std::size_t>(rllConvLdsBytes(plan->t, 2, 2));
     if(plan->shared > maxShared)
     {
         // The fields above stay filled in on purpose: a rejection that reports *what* did not fit is
