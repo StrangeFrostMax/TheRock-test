@@ -161,7 +161,7 @@ P4_FALLBACK = Patch(
     title="Non-WMMA VALU fallback when Tensile has no solution",
     rationale=(
         "Tensile returns not_implemented / not_supported for problems the catalog cannot "
-        "serve — which on gfx1031/gfx803 is most exotic epilogues until the bootstrap "
+        "serve — which on a VALU-only target is most exotic epilogues until the bootstrap "
         "library grows. The hook sits immediately after runContractionProblem() in "
         "rocblaslt_matmul_impl(), where m/n/k, leading dims, batch strides, dtypes, "
         "epilogue, alpha, beta and stream are already in scope as function locals, so the "
@@ -250,7 +250,7 @@ P4_FALLBACK = Patch(
                 "# RocmLite-Legacy: non-WMMA VALU fallback for targets without matrix cores\n"
                 "# (gfx1031 / gfx803). OFF by default so stock builds are unchanged.\n"
                 "option(ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA\n"
-                '    "Enable the non-WMMA VALU GEMM+epilogue fallback (gfx1031, gfx803)" OFF)\n'
+                '    "Enable the non-WMMA VALU GEMM+epilogue fallback (gfx1031, gfx906, gfx900, gfx803)" OFF)\n'
                 "if(ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA)\n"
                 "    target_sources(hipblaslt\n"
                 "        PRIVATE\n"

@@ -1,0 +1,140 @@
+"""End-to-end test of the shipped distribution.
+
+This is the only test that exercises the artifact a user actually receives: the bundle in
+`dist/`. It applies the bundle into a scratch directory exactly as a user would, then
+checks the result against the recorded final manifest and against markers that prove the
+patches really took effect. If this passes, "copy the files, patch them, get a new code
+base" is a demonstrated fact rather than a claim.
+
+Skipped if the distribution has not been built (`python3 tools/make_dist.py --slice ...`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile  # noqa: F401  (kept for parity with the other tests' imports)
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+DIST = ROOT / "dist"
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_manifest(root: Path, manifest: Path) -> list:
+    """Return the manifest lines that do not verify."""
+    bad = []
+    for line in manifest.read_text().splitlines():
+        if not line.strip():
+            continue
+        digest, rel = line.split("  ", 1)
+        target = root / rel
+        if not target.is_file() or sha256(target) != digest:
+            bad.append(rel)
+    return bad
+
+
+class DistBundleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not (DIST / "rocmlite.patch").is_file():
+            raise unittest.SkipTest("dist/ not built: run tools/make_dist.py --slice <pristine>")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dest = Path(cls.tmp.name) / "base"
+        cls.result = subprocess.run(
+            ["bash", str(DIST / "build_rocmlite.sh"), str(cls.dest)],
+            capture_output=True, text=True,
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "tmp"):
+            cls.tmp.cleanup()
+
+    def test_bundle_builds(self):
+        self.assertEqual(self.result.returncode, 0, self.result.stdout + self.result.stderr)
+        self.assertIn("RocmLite code base ready", self.result.stdout)
+
+    def test_payload_is_the_pristine_pin(self):
+        self.assertEqual(check_manifest(DIST / "payload", DIST / "MANIFEST.payload.sha256"), [])
+
+    def test_result_matches_the_recorded_final_manifest(self):
+        bad = check_manifest(self.dest, DIST / "MANIFEST.final.sha256")
+        self.assertEqual(bad, [], f"{len(bad)} files do not match MANIFEST.final.sha256")
+
+    def test_patches_took_effect(self):
+        arch = self.dest / "projects/hipblaslt/tensilelite/tensilelite/Common/Architectures.py"
+        text = arch.read_text(encoding="utf-8")
+        self.assertIn("gfx1031", text)
+        self.assertIn("10, 3, 1", text, "ISA 10.3.1 registration missing")
+
+        mat = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/rocblaslt_mat.cpp"
+        self.assertIn("ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA", mat.read_text(encoding="utf-8"))
+
+        host = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/tensile_host.cpp"
+        self.assertIn("gfx1031", host.read_text(encoding="utf-8"), "lazy loading branch missing")
+
+        runtime = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src"
+        for name in ("non_wmma_fallback.hpp", "non_wmma_dispatch.hpp", "non_wmma_dispatch.cpp"):
+            self.assertTrue((runtime / name).is_file(), f"{name} was not added")
+
+    def test_logic_libraries_land_where_tensile_looks(self):
+        base = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full"
+        docs = sorted(base.rglob("*_RocmLite.yaml"))
+        self.assertEqual(len(docs), 64, "expected 20 navi22 + 20 vega20 + 16 vega10 + 8 r9nano")
+        schedules = sorted({p.relative_to(base).parts[0] for p in docs})
+        self.assertEqual(schedules, ["navi22", "r9nano", "vega10", "vega20"])
+        # asm_full/<schedule>/<N>CU/<LibraryType>/, matching the shipped seed layout
+        for p in docs:
+            parts = p.relative_to(base).parts
+            self.assertEqual(len(parts), 4, p)
+            self.assertRegex(parts[1], r"^\d+CU$")
+            self.assertEqual(parts[2], "Equality")
+
+    def test_metadata_and_tools_travel_with_the_base(self):
+        meta = json.loads((self.dest / "rocmlite/rocmlite.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["edition"], "RocmLite")
+        self.assertEqual(meta["logic_documents"], 64)
+        self.assertFalse(meta["environment"]["compiled"])
+        self.assertFalse(meta["environment"]["ran_on_gpu"])
+        self.assertEqual(set(meta["targets"]), {"gfx1031", "gfx906", "gfx900", "gfx803"})
+        kinds = {c["kind"] for c in meta["changes"]}
+        self.assertEqual(kinds, {"added", "modified"})
+        for tool in ("apply_patches.py", "gen_logic_suite.py", "arch_caps.py", "inspect_sdk.py"):
+            self.assertTrue((self.dest / "rocmlite" / tool).is_file(), tool)
+        self.assertTrue((self.dest / "rocmlite/data/logic_schema_ref.json").is_file())
+        self.assertTrue((self.dest / "rocmlite/rocmlite.patch").is_file())
+
+    def test_refuses_to_overwrite_an_existing_build(self):
+        again = subprocess.run(
+            ["bash", str(DIST / "build_rocmlite.sh"), str(self.dest)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(again.returncode, 0, "a second build must not silently overwrite")
+        self.assertIn("not empty", again.stderr)
+
+    def test_patch_is_reviewable(self):
+        text = (DIST / "rocmlite.patch").read_text(encoding="utf-8")
+        self.assertIn("diff --git a/projects/hipblaslt/tensilelite", text)
+        self.assertIn("+++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.cpp", text)
+        self.assertIn("new file mode 100644", text)
+        # no absolute paths, no scratch directories leaking into the deliverable
+        for needle in ("/tmp/", "/home/", "rocmlite-dist-"):
+            self.assertNotIn(needle, text, f"{needle} leaked into the patch")
+        self.assertGreater(len(text.splitlines()), 1000)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

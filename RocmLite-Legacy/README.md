@@ -58,11 +58,15 @@ python3 tools/apply_patches.py --tree /data/rocm-libraries --apply
 python3 tools/gen_logic_suite.py \
     --tree /data/rocm-libraries \
     --reference-yaml <any shipped Logic/asm_full/*.yaml from the same tree> \
-    --arch gfx1031 --arch gfx803 \
+    --arch gfx1031 --arch gfx906 --arch gfx900 --arch gfx803 \
     --out /data/rocm-libraries/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full
 
 # 5. Offline tests (no ROCm, no GPU, no compiler needed).
 ./tests/run_tests.sh
+
+# 6. Build the shippable bundle from a pristine copy at the pin.
+python3 tools/make_dist.py --slice /tmp/pristine
+./dist/build_rocmlite.sh /opt/rocmlite          # copy -> patch -> verify -> new code base
 ```
 
 Then the real build and `verify/run_all.sh` on a machine with `hipcc` and a 6700 XT or
@@ -110,6 +114,35 @@ master plan to its real home, but the three facts that decide the shape of this 
 component enables, scripted in `verify/build_lean_stack.sh` — not a hand-ordered build of
 six standalone clones, which is how you end up with a HIP runtime that disagrees with the
 compiler that produced the code objects.
+
+## Ship it as a patch
+
+`dist/` is the deliverable, and it is self-contained:
+
+| path | what |
+| --- | --- |
+| `dist/payload/` | the 8 pristine upstream files at the 10.4.x pin, byte-for-byte |
+| `dist/rocmlite.patch` | one unified diff: 71 files — every edit, plus the runtime and the 64 logic documents |
+| `dist/rocmlite/` | the patcher, generator, schema snapshot, capability model, coverage matrix, payload inventory |
+| `dist/MANIFEST.payload.sha256` / `MANIFEST.final.sha256` | hashes before and after, so both directions are checkable |
+| `dist/build_rocmlite.sh` | the entire user interface: `./build_rocmlite.sh <new-dir>` |
+
+`build_rocmlite.sh` copies the payload into a fresh directory, applies the patch (`git
+apply`, falling back to `patch -p1`), verifies **every** resulting file against
+`MANIFEST.final.sha256`, then installs the tools under `<new-dir>/rocmlite/`. Nothing is
+compiled — the step is a source transformation, and the script says so on exit.
+`tools/make_dist.py` proves it before shipping: it applies the bundle to a fresh copy of
+the payload and requires the result to be byte-identical to the tree it staged (75 files).
+
+Two real defects were found by actually running it, both fixed in this round:
+
+1. the generator was writing `Logic/<schedule>/…` while Tensile reads
+   `Logic/asm_full/<schedule>/…` (that is where the shipped seed lives), so the logic would
+   never have been found — `make_dist.py` now writes into `asm_full` and `tests/test_dist.py`
+   asserts the four-component path `asm_full/<schedule>/<N>CU/Equality/`;
+2. new-file hunks lacked `new file mode 100644`, so `git apply` rejected the bundle and it
+   silently fell back to `patch -p1` — the headers are now proper git headers and both
+   tools are exercised.
 
 ## The 10.4.x edition: coverage, bytecode, and what we write
 
@@ -170,6 +203,7 @@ docs/design.md       the change set, in dependency order, with the reasoning
 docs/gates.md        what each verification gate proves, and what it does not
 docs/coverage.md     every master-plan component -> where it actually lives here
 docs/rocmLite-10.4.md the 10.4.x edition: lineage, bytecode strategy, component x target coverage
+dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file
 tools/               patcher, patch definitions, logic generator, target reporter,
                      edition_matrix (coverage), arch_caps (per-arch model), inspect_sdk (payload)

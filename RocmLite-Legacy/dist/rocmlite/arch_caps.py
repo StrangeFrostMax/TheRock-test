@@ -1,0 +1,398 @@
+"""Per-architecture capability model, and what it means for a library port.
+
+Two kinds of fact live here, and they are labelled differently on purpose:
+
+  * **repo facts** — is the gfx target in TheRock's table, is the ISA in TensileLite's
+    SUPPORTED_ISA, does a schedule name exist. These are checkable with
+    `--verify` against a checkout, and the tool refuses to silently disagree with it.
+  * **hardware facts** — wavefront width, packed fp16, dot-product instructions, matrix
+    cores. These come from the ISA/LLVM documentation and are recorded with a `source`
+    field. They cannot be verified from this repo; they decide what is *possible*.
+
+Everything downstream (the edition matrix, the choice between "build it", "re-target the
+bytecode" and "write an equivalent") is derived from these two sets, so an unsupported
+claim shows up in one place instead of scattered across prose.
+
+Usage:
+    arch_caps.py --list
+    arch_caps.py --target gfx1031
+    arch_caps.py --target gfx803 --verify --tree <rocm-libraries slice>
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional
+
+# --------------------------------------------------------------------------- model
+
+
+@dataclass(frozen=True)
+class Caps:
+    gfx: str
+    family: str
+    wave: int
+    packed_f16: bool          # v_pk_*_f16 family: 2x fp16 math rate
+    dot2_f16: str             # "yes" | "no" | "unverified"
+    dot4_i8: bool             # v_dot4_i32_i8 / v_dot8_i32_i4 (dp4a-style)
+    mfma: bool                # CDNA matrix cores
+    wmma: bool                # RDNA3+ wave-matrix cores
+    pcie_atomics: str         # "yes" | "no" | "partial"
+    flat_scratch: str         # "absolute" | "offset"
+    fp16_storage: bool = True
+    note: str = ""
+    source: str = "LLVM AMDGPUUsage + ISA docs"
+    #: capability facts this row does not claim to know
+    uncertain: tuple = field(default_factory=tuple)
+
+
+CAPS: Dict[str, Caps] = {
+    # ---- GFX8 / GCN4 (Polaris) ------------------------------------------------------
+    "gfx803": Caps(
+        gfx="gfx803",
+        family="GCN4",
+        wave=64,
+        packed_f16=False,
+        dot2_f16="no",
+        dot4_i8=False,
+        mfma=False,
+        wmma=False,
+        pcie_atomics="no",
+        flat_scratch="offset",
+        note=(
+            "Polaris. One 32-bit FMA datapath per lane: fp16 math is 1x fp32, not 2x. "
+            "No dp2a/dp4a. Offset-based flat scratch and no system-scope atomics, which "
+            "is why the modern runtime and several libraries assume things it cannot do."
+        ),
+    ),
+    # ---- GFX9 / GCN5 (Vega) ---------------------------------------------------------
+    "gfx900": Caps(
+        gfx="gfx900",
+        family="GCN5",
+        wave=64,
+        packed_f16=True,
+        dot2_f16="no",
+        dot4_i8=False,
+        mfma=False,
+        wmma=False,
+        pcie_atomics="yes",
+        flat_scratch="absolute",
+        note="Vega 10/12 (RX Vega 56/64). Rapid Packed Math, but no dot-product instructions.",
+    ),
+    "gfx906": Caps(
+        gfx="gfx906",
+        family="GCN5.1",
+        wave=64,
+        packed_f16=True,
+        dot2_f16="yes",
+        dot4_i8=True,
+        mfma=False,
+        wmma=False,
+        pcie_atomics="yes",
+        flat_scratch="absolute",
+        note=(
+            "Vega 20 / Radeon VII / MI50 / MI60. Adds V_DOT2_F32_F16 and V_DOT4_I32_I8: "
+            "the best legacy part for inference, and the same allowlist gap as gfx1031."
+        ),
+    ),
+    "gfx90c": Caps(
+        gfx="gfx90c",
+        family="GCN5",
+        wave=64,
+        packed_f16=True,
+        dot2_f16="no",
+        dot4_i8=False,
+        mfma=False,
+        wmma=False,
+        pcie_atomics="yes",
+        flat_scratch="absolute",
+        note="Renoir/Cezanne APU (gfx900-class compute, shared memory bandwidth).",
+    ),
+    # ---- RDNA1 ----------------------------------------------------------------------
+    "gfx1010": Caps(
+        gfx="gfx1010",
+        family="RDNA1",
+        wave=32,
+        packed_f16=True,
+        dot2_f16="unverified",
+        dot4_i8=False,
+        mfma=False,
+        wmma=False,
+        pcie_atomics="yes",
+        flat_scratch="absolute",
+        note="Wave32. dot2 presence not asserted here; probe the assembler before enabling.",
+        uncertain=("dot2_f16",),
+    ),
+    # ---- RDNA2 ----------------------------------------------------------------------
+    "gfx1030": Caps(
+        gfx="gfx1030",
+        family="RDNA2",
+        wave=32,
+        packed_f16=True,
+        dot2_f16="unverified",
+        dot4_i8=False,
+        mfma=False,
+        wmma=False,
+        pcie_atomics="yes",
+        flat_scratch="absolute",
+        note=(
+            "Navi 21. The stepping that stock hipBLASLt code objects are compiled for, "
+            "which makes gfx1030 -> gfx1031 the one place re-targeting is legitimate."
+        ),
+        uncertain=("dot2_f16",),
+    ),
+    "gfx1031": Caps(
+        gfx="gfx1031",
+        family="RDNA2",
+        wave=32,
+        packed_f16=True,
+        dot2_f16="unverified",
+        dot4_i8=False,
+        mfma=False,
+        wmma=False,
+        pcie_atomics="yes",
+        flat_scratch="absolute",
+        note=(
+            "Navi 22 / RX 6700 XT. ISA 10.3.1: identical instruction set to 10.3.0, "
+            "different stepping, so gfx1030 bytecode is re-targetable; there is simply no "
+            "logic library shipped for it. Primary target of RocmLite-Legacy."
+        ),
+        uncertain=("dot2_f16",),
+    ),
+    # ---- RDNA3 / RDNA4 ---------------------------------------------------------------
+    "gfx1100": Caps(
+        gfx="gfx1100",
+        family="RDNA3",
+        wave=32,
+        packed_f16=True,
+        dot2_f16="yes",
+        dot4_i8=True,
+        mfma=False,
+        wmma=True,
+        pcie_atomics="yes",
+        flat_scratch="absolute",
+        note="Navi 31. Has WMMA, so it is not a VALU-only target.",
+    ),
+}
+
+#: Which targets this edition treats as in scope, and why they are grouped that way.
+TIERS: Dict[str, Dict[str, str]] = {
+    "A": {
+        "targets": "gfx1031",
+        "why": "TheRock Release-Ready for the core stack; hipBLASLt is the only gap.",
+        "effort": "patch + logic library (this repo)",
+    },
+    "B": {
+        "targets": "gfx906, gfx900, gfx90c",
+        "why": (
+            "Both are TheRock targets and both are excluded from hipBLASLt. GCN5 has "
+            "packed fp16, and gfx906 additionally has dp2a/dp4a, so it needs less "
+            "software substitution than gfx803."
+        ),
+        "effort": "same patch set + per-arch logic; gfx906 can reuse the dot2 path",
+    },
+    "C": {
+        "targets": "gfx803",
+        "why": (
+            "Not a TheRock target at all: no target entry, no CI, and the runtime already "
+            "assumes absolute flat scratch and system-scope atomics in places."
+        ),
+        "effort": "bring-up project, not a patch; see docs/rocmLite-10.4.md",
+    },
+}
+
+
+# --------------------------------------------------------------------------- strategy
+
+
+def bytecode_strategy(src: str, dst: str) -> Dict[str, str]:
+    """How can device code built for *src* run on *dst*? ('' means: from source only.)
+
+    This is the honest answer to "won't we need to hack the bytecode too". Re-targeting a
+    code object is only defensible when the two targets implement the same instructions —
+    same major.minor ISA, different stepping. Anything else is recompilation or a rewrite,
+    and pretending otherwise produces kernels that fault or, worse, return wrong numbers.
+    """
+    s, d = CAPS.get(src), CAPS.get(dst)
+    if s is None or d is None:
+        return {"verdict": "unknown target", "how": ""}
+    if src == dst:
+        return {"verdict": "native", "how": "same target"}
+    if s.gfx[:6] == d.gfx[:6]:
+        return {
+            "verdict": "re-targetable",
+            "how": (
+                "same ISA generation (differ only in stepping): the code object can be "
+                "re-pointed, e.g. clang-offload-bundler re-bundling or "
+                "HSA_OVERRIDE_GFX_VERSION. This is what makes gfx1030 libraries usable on "
+                "gfx1031 without recompiling."
+            ),
+        }
+    if s.family != d.family and not (s.wave == d.wave and s.packed_f16 == d.packed_f16):
+        return {
+            "verdict": "must rebuild from source",
+            "how": (
+                f"{s.family} -> {d.family} changes the instruction encoding: no bytecode "
+                "translation exists. Recompile the library for the target."
+            ),
+        }
+    return {
+        "verdict": "must rebuild from source",
+        "how": f"{s.gfx} and {d.gfx} differ in ISA ({s.family} vs {d.family})",
+    }
+
+
+def matmul_strategy(gfx: str) -> Dict[str, str]:
+    """What does a dense GEMM take on this target?"""
+    c = CAPS.get(gfx)
+    if c is None:
+        return {"verdict": "unknown"}
+    if c.mfma or c.wmma:
+        return {"verdict": "native matrix cores", "how": "MFMA/WMMA kernels as shipped"}
+    if c.dot2_f16 == "yes":
+        return {"verdict": "VALU + dp2a", "how": "tile with v_dot2_f32_f16; dp4a for int8"}
+    if c.dot2_f16 == "unverified":
+        return {
+            "verdict": "VALU (+ dp2a if the assembler accepts it)",
+            "how": "v_pk_*_f16 tiling; enable the dot2 allowlist only after probing",
+        }
+    return {
+        "verdict": "VALU, unpacked fp16",
+        "how": "v_fma_f32 on unpacked halves: 1x fp32 math rate, bandwidth-bound only",
+    }
+
+
+# --------------------------------------------------------------------------- verify
+
+
+def verify(tree: Path, gfx: str) -> List[str]:
+    """Check the repo-derivable half of a row against a rocm-libraries checkout.
+
+    Returns a list of disagreements; empty means the model matches the code.
+    """
+    problems: List[str] = []
+    arch = tree / "projects/hipblaslt/tensilelite/tensilelite/Common/Architectures.py"
+    if not arch.is_file():
+        return [f"{arch} not found (pass --tree <rocm-libraries or slice>)"]
+    text = arch.read_text(encoding="utf-8", errors="replace")
+    major, minor, step = _isa_tuple(gfx)
+    if not major:
+        return problems
+    # SUPPORTED_ISA entries are written as IsaVersion(M, m, s). Letter-suffixed targets
+    # (gfx90c) have no decimal stepping to look up, so only the map is checked.
+    if step is not None:
+        for needle in (f"IsaVersion({major}, {minor}, {step})", f"IsaVersion({major},{minor},{step})"):
+            if needle in text:
+                break
+        else:
+            problems.append(
+                f"{gfx}: IsaVersion({major}, {minor}, {step}) is NOT in SUPPORTED_ISA - "
+                "TensileLite cannot build kernels for it (patch P1 adds it for 10.3.1)"
+            )
+    if f'"{gfx}"' not in text:
+        problems.append(f'{gfx}: no "gfx...": "schedule" entry in architectureMap')
+    return problems
+
+
+def _isa_tuple(gfx: str):
+    """gfx1031 -> (10, 3, 1), gfx803 -> (8, 0, 3), gfx90c -> (9, 0, None).
+
+    Letter-suffixed names (gfx90a, gfx90c, gfx1031's cousins) do not encode a decimal
+    stepping, so the third element is None and callers must not invent one.
+    """
+    digits = gfx.replace("gfx", "")
+    if len(digits) < 3 or not digits[:2].isdigit():
+        return (None, None, None)
+    if len(digits) >= 4 and digits[:4].isdigit():
+        return (int(digits[:2]), int(digits[2]), int(digits[3]))
+    third = int(digits[2]) if digits[2].isdigit() else None
+    return (int(digits[0]), int(digits[1]), third)
+
+
+# --------------------------------------------------------------------------- cli
+
+
+def report(gfx: str) -> str:
+    c = CAPS[gfx]
+    flags = [
+        f"wave{c.wave}",
+        "packed-fp16" if c.packed_f16 else "no-packed-fp16",
+        f"dp2a={c.dot2_f16}",
+        "dp4a" if c.dot4_i8 else "no-dp4a",
+        "MFMA" if c.mfma else ("WMMA" if c.wmma else "no-matrix-cores"),
+        f"pcie-atomics={c.pcie_atomics}",
+        f"flat-scratch={c.flat_scratch}",
+    ]
+    lines = [
+        f"{c.gfx}  ({c.family})",
+        f"  capabilities : {', '.join(flags)}",
+        f"  dense GEMM    : {matmul_strategy(gfx)['verdict']} - {matmul_strategy(gfx)['how']}",
+        f"  note          : {c.note}" if c.note else "",
+        f"  source        : {c.source}",
+    ]
+    if c.uncertain:
+        lines.append(f"  NOT asserted  : {', '.join(c.uncertain)} (probe before relying on it)")
+    return "\n".join(l for l in lines if l)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--target")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--tiers", action="store_true", help="show the edition's target tiers")
+    ap.add_argument("--verify", action="store_true", help="check repo-derived facts against --tree")
+    ap.add_argument("--tree", type=Path)
+    ap.add_argument("--from-target", help="compute a bytecode re-target verdict")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.tiers:
+        for t, info in TIERS.items():
+            print(f"tier {t}: {info['targets']}\n  why   : {info['why']}\n  effort: {info['effort']}")
+        return 0
+
+    if args.list:
+        for gfx in CAPS:
+            print(report(gfx).splitlines()[0])
+        return 0
+
+    if not args.target:
+        print("error: --target, --list or --tiers required", file=sys.stderr)
+        return 2
+    if args.target not in CAPS:
+        print(f"error: {args.target} not modelled; known: {', '.join(CAPS)}", file=sys.stderr)
+        return 2
+
+    if args.from_target:
+        verdict = bytecode_strategy(args.from_target, args.target)
+        print(f"{args.from_target} -> {args.target}: {verdict['verdict']}")
+        print(f"  {verdict['how']}")
+        return 0
+
+    if args.verify:
+        if not args.tree:
+            print("error: --verify needs --tree", file=sys.stderr)
+            return 2
+        problems = verify(args.tree, args.target)
+        if problems:
+            for p in problems:
+                print(f"  MISMATCH {p}")
+            return 1
+        print(f"  {args.target}: model agrees with {args.tree}")
+        return 0
+
+    if args.json:
+        c = CAPS[args.target]
+        print(json.dumps({**c.__dict__, "matmul": matmul_strategy(args.target)}, indent=2))
+        return 0
+
+    print(report(args.target))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

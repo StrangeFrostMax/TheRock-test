@@ -1,0 +1,454 @@
+{
+  "edition": "RocmLite",
+  "base": {
+    "rocm_version": "10.4.0",
+    "source": "version.json"
+  },
+  "payload_files": 8,
+  "patch": {
+    "path": "rocmlite.patch",
+    "bytes": 564682,
+    "files": 71
+  },
+  "changes": [
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/CMakeLists.txt",
+      "kind": "modified",
+      "added_lines": 12,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_BBS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_BBS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_BBS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_BBS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HHS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HHS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HHS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HHS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HH_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HH_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HH_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HH_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HSS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HSS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HSS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HSS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_SSS_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_SSS_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_SSS_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_SSS_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_HHS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_HHS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_HHS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_HHS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_SSS_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_SSS_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_SSS_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/r9nano/36CU/Equality/r9nano_Cijk_Ailk_Bjlk_SSS_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HHS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HHS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HHS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HHS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HH_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HH_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HH_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HH_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HSS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HSS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HSS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_HSS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_SSS_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_SSS_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_SSS_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega10/64CU/Equality/vega10_Cijk_Ailk_Bjlk_SSS_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_BBS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_BBS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_BBS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_BBS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HHS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HHS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HHS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HHS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HH_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HH_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HH_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HH_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HSS_HPA_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HSS_HPA_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HSS_HPA_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_HSS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_SSS_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_SSS_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_SSS_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_SSS_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.cpp",
+      "kind": "added",
+      "added_lines": 353,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.hpp",
+      "kind": "added",
+      "added_lines": 87,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_fallback.hpp",
+      "kind": "added",
+      "added_lines": 420,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/rocblaslt_mat.cpp",
+      "kind": "modified",
+      "added_lines": 42,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/tensile_host.cpp",
+      "kind": "modified",
+      "added_lines": 5,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/tensilelite/tensilelite/Common/Architectures.py",
+      "kind": "modified",
+      "added_lines": 6,
+      "removed_lines": 0
+    }
+  ],
+  "logic_documents": 64,
+  "optional_patch_sets": [],
+  "targets": [
+    "gfx1031",
+    "gfx906",
+    "gfx900",
+    "gfx803"
+  ],
+  "environment": {
+    "compiled": false,
+    "ran_on_gpu": false,
+    "note": "source transformation only; see rocmlite/README.md"
+  }
+}
