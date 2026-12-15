@@ -86,8 +86,8 @@ python3 tools/gen_logic_suite.py \
 ```
 
 Last run of that sequence, at the pinned commit: all anchors PENDING (applicable), then
-APPLIED and idempotent on a second run; 28 logic documents generated (20 gfx1031, 8
-gfx803), 0 schema failures; the patched Python passes `py_compile`.
+APPLIED and idempotent on a second run; 64 logic documents generated (20 gfx1031, 20
+gfx906, 16 gfx900, 8 gfx803), 0 schema failures; the patched Python passes `py_compile`.
 
 ## What none of this proves
 

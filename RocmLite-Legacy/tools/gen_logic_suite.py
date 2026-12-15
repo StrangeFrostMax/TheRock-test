@@ -64,6 +64,43 @@ TARGETS: Dict[str, Dict[str, Any]] = {
             ("SSS", "f32", "f32", False),      # fp32 in/out
         ],
     },
+    # GCN5 (Vega). Both are already in SUPPORTED_ISA and architectureMap, so unlike
+    # gfx1031 they need no registration patch: they are excluded from the hipBLASLt build
+    # by TheRock policy and have no logic library. 60/64 CU are the full-die counts; a
+    # smaller part just under-occupies the largest tile.
+    "gfx906": {
+        "schedule": "vega20",
+        "architecture": "gfx906",
+        "cu_count": 60,
+        "isa": [9, 0, 6],
+        "wavefront": 64,
+        "devices": ["Device 66af", "Device 66a1", "Device 66a3"],  # VII, MI50, MI60
+        # GCN5.1: packed fp16 *and* v_dot2_f32_f16 / v_dot4_i32_i8. The best legacy part
+        # for inference on this list; dot2 is the reason to prefer it over gfx900.
+        "variants": [
+            ("HHS_HPA", "f16", "f16", True),
+            ("HSS_HPA", "f16", "f32", True),
+            ("HH", "f16", "f16", False),
+            ("BBS_HPA", "bf16", "bf16", True),
+            ("SSS", "f32", "f32", False),
+        ],
+    },
+    "gfx900": {
+        "schedule": "vega10",
+        "architecture": "gfx900",
+        "cu_count": 64,
+        "isa": [9, 0, 0],
+        "wavefront": 64,
+        "devices": ["Device 687f"],  # RX Vega 56/64, MI25
+        # GCN5: packed fp16, no dot-product instructions. fp16 GEMM must be built from
+        # v_pk_fma_f16 pairs; emulating dot2 costs more instructions than it saves.
+        "variants": [
+            ("HHS_HPA", "f16", "f16", True),
+            ("HSS_HPA", "f16", "f32", True),
+            ("HH", "f16", "f16", False),
+            ("SSS", "f32", "f32", False),
+        ],
+    },
     "gfx803": {
         "schedule": "r9nano",  # already in architectureMap: gfx803 -> r9nano
         "architecture": "gfx803",
@@ -310,7 +347,7 @@ def main(argv: List[str] | None = None) -> int:
     ap.add_argument("--reference-yaml", required=True,
                     help="a shipped Logic/asm_full/*.yaml from the same release (seed)")
     ap.add_argument("--out", required=True, help="Logic/asm_full directory to write into")
-    ap.add_argument("--arch", action="append", choices=sorted(TARGETS), help="default: both")
+    ap.add_argument("--arch", action="append", choices=sorted(TARGETS), help="default: every modelled target")
     ap.add_argument("--tensilelite", type=Path, default=None,
                     help="tensilelite/ dir for strict ProblemType/Solution checking")
     ap.add_argument("--dry-run", action="store_true", help="validate and report, write nothing")
@@ -336,7 +373,7 @@ def main(argv: List[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    arches = args.arch or ["gfx1031", "gfx803"]
+    arches = args.arch or sorted(TARGETS)
     out_root = Path(args.out)
 
     docs: List[Tuple[Path, Dict[str, Any]]] = []
