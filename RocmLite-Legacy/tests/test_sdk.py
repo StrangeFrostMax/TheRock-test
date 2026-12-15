@@ -8,6 +8,7 @@ than no plan — so those two properties are asserted rather than documented.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -126,11 +127,16 @@ class PlanTests(unittest.TestCase):
         polaris = plan["fallback_builds"]["gfx803"]["gates"]
         for gate in sdk_plan.GATES:
             self.assertEqual(navi[gate], "runnable", gate)
-            if gate in ("gate1_codeobjects", "gate3_torch"):
-                self.assertTrue(polaris[gate].startswith("not applicable"), gate)
-                self.assertGreater(len(polaris[gate]), 20, "a refusal without a reason")
-            else:
-                self.assertEqual(polaris[gate], "runnable", gate)
+        # On the 580 only two gates can run: the environment probe and the convolution gate, which
+        # compiles the launcher itself and needs no stack. The other three need something the
+        # standalone prefix does not contain, and each says which.
+        self.assertEqual(polaris["gate0_environment"], "runnable")
+        self.assertEqual(polaris["gate2_conv"], "runnable")
+        for gate in ("gate1_codeobjects", "gate2_matmul_epilogue", "gate3_torch"):
+            self.assertTrue(polaris[gate].startswith("not applicable"), gate)
+            self.assertGreater(len(polaris[gate]), 40, f"{gate}: a refusal without a reason")
+        # The matmul gate links hipBLASLt: that is why it cannot run on a prefix without one.
+        self.assertIn("hipBLASLt", polaris["gate2_matmul_epilogue"])
         self.assertIn("not built here", plan["fallback_builds"]["gfx803"]["verified"])
 
     def test_routes_are_conservative(self):
@@ -233,6 +239,45 @@ class PrefixFileTests(unittest.TestCase):
         self.assertEqual(sdk_plan.main(["--targets", "gfx1031"]), 0)
         self.assertEqual(sdk_plan.main(["--targets", "gfx803"]), 0)
         self.assertEqual(sdk_plan.main(["--targets", "gfx9999"]), 2)
+
+
+class GateScriptTests(unittest.TestCase):
+    """The gate runners have to be runnable *for a card*, not just for a repository.
+
+    Both cards are accepted; anything else is a hard failure before a toolchain is even looked for,
+    so a typo cannot masquerade as a SKIP. The happy path needs hipcc and a GPU, so it is not
+    exercised here -- the arch validation is, which is the part that decides whether a run on the
+    wrong card is reported as a pass.
+    """
+
+    SCRIPTS = (ROOT / "verify" / "gate2_conv.sh", ROOT / "verify" / "gate2_matmul_epilogue.sh")
+
+    def test_shell_syntax(self):
+        if not shutil.which("bash"):
+            self.skipTest("no bash")
+        for script in self.SCRIPTS:
+            result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, f"{script.name}: {result.stderr}")
+
+    def test_both_cards_are_accepted_and_others_are_refused(self):
+        if not shutil.which("bash"):
+            self.skipTest("no bash")
+        for script in self.SCRIPTS:
+            for arch in ("gfx1031", "gfx803"):
+                run = subprocess.run(["bash", str(script)], capture_output=True, text=True,
+                                     env={**os.environ, "RLL_ARCH": arch})
+                self.assertNotEqual(run.returncode, 2,
+                                    f"{script.name} refused {arch}: {run.stdout}{run.stderr}")
+            bad = subprocess.run(["bash", str(script)], capture_output=True, text=True,
+                                 env={**os.environ, "RLL_ARCH": "gfx9999"})
+            self.assertEqual(bad.returncode, 2, f"{script.name} accepted gfx9999")
+            self.assertIn("not a modelled target", bad.stdout)
+
+    def test_the_arch_reaches_the_compiler_and_the_device_check(self):
+        """`--offload-arch` must be in the compile line, and a mismatch must SKIP, not pass."""
+        conv = (ROOT / "verify" / "gate2_conv.sh").read_text()
+        self.assertIn('arch_flag="--offload-arch=$arch"', conv)
+        self.assertIn("asked for $arch, this machine has", conv)
 
 
 class FallbackHeaderTests(unittest.TestCase):
