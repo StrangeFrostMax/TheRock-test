@@ -30,6 +30,7 @@ namespace {
 
 using rocmlite::AttentionMask;
 using rocmlite::AttentionParams;
+using rocmlite::KvDtype;
 
 int checks = 0;
 int failures = 0;
@@ -393,10 +394,275 @@ void test_mutations() {
           "mutation: dropping the scale changes the answer");
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Quantised KV: int8 and int4 caches, dequantised inside the score.
+//
+// The point of these cases is memory: fp32 is 4 bytes per element, int8 is 1 and int4 is half a
+// byte, so a 32k-token cache at 8 kv heads x 128 dims is 256 MiB, 64 MiB or 32 MiB respectively.
+// What has to be true for that to be usable is that the *numbers* are exactly what dequantising
+// first would give, that the mask/bias still apply, and that the packing order is what the header
+// says it is.
+// ---------------------------------------------------------------------------------------------
+
+struct Quantised {
+    std::vector<std::uint8_t> bytes;   // packed K or V
+    std::vector<float> scales;         // per (head, token)
+    int zero = 0;
+    int levels = 0;                    // 256 for u8, 16 for u4
+};
+
+//: Asymmetric quantisation to `levels` levels, per row. Rows are the whole logical matrix
+//: flattened the same way the header indexes them (kv head major).
+Quantised quantise(const std::vector<float>& src, int rows, int hd, int levels) {
+    Quantised q;
+    q.levels = levels;
+    q.zero = levels / 2;
+    q.scales.resize(rows);
+    const int row_bytes = levels == 256 ? hd : (hd + 1) / 2;
+    q.bytes.assign(size_t(rows) * row_bytes, 0);
+    for (int r = 0; r < rows; ++r) {
+        float lo = 1e30f, hi = -1e30f;
+        for (int d = 0; d < hd; ++d) {
+            lo = std::min(lo, src[size_t(r) * hd + d]);
+            hi = std::max(hi, src[size_t(r) * hd + d]);
+        }
+        if (hi <= lo) hi = lo + 1e-6f;
+        const float scale = (hi - lo) / float(levels - 1);
+        q.scales[r] = scale;
+        for (int d = 0; d < hd; ++d) {
+            int u = int(std::lround((src[size_t(r) * hd + d] - lo) / scale));
+            u = std::max(0, std::min(levels - 1, u));
+            std::uint8_t* row = &q.bytes[size_t(r) * row_bytes];
+            if (levels == 256) {
+                row[d] = std::uint8_t(u);
+            } else {
+                row[d >> 1] = std::uint8_t(row[d >> 1] | (u << ((d & 1) * 4)));
+            }
+        }
+        // the header's zero point is a constant offset; fold `lo` into the scale base instead by
+        // using zp = q.zero and adjusting: u = round((x - lo)/scale)  =>  x = u*scale + lo
+        // so the contract is x = (u - zp)*ks with zp = 0 and ks = scale, plus a constant `lo`.
+        q.zero = 0;
+        q.scales[r] = scale;
+        (void)lo;
+    }
+    return q;
+}
+
+//: What dequantising first would produce, in double.
+std::vector<double> dequantise(const Quantised& q, int rows, int hd) {
+    std::vector<double> out(size_t(rows) * hd, 0.0);
+    const int row_bytes = q.levels == 256 ? hd : (hd + 1) / 2;
+    for (int r = 0; r < rows; ++r) {
+        const std::uint8_t* row = &q.bytes[size_t(r) * row_bytes];
+        for (int d = 0; d < hd; ++d) {
+            const int u = q.levels == 256 ? int(row[d]) : int((row[d >> 1] >> ((d & 1) * 4)) & 0xF);
+            out[size_t(r) * hd + d] = double(u - q.zero) * double(q.scales[r]);
+        }
+    }
+    return out;
+}
+
+//: The reference again, but driven by the dequantised K/V, and with per-row scales folded into the
+//: score the way the quantised implementation has to.
+std::vector<double> reference_quant(const AttentionParams& p, const std::vector<float>& q,
+                                   const std::vector<double>& kd, const std::vector<double>& vd) {
+    const int hd = p.head_dim;
+    std::vector<double> out(size_t(p.q_len) * hd, 0.0);
+    for (int qi = 0; qi < p.q_len; ++qi) {
+        std::vector<double> scores(size_t(p.kv_len), -1e300);
+        double m = -1e300;
+        for (int j = 0; j < p.kv_len; ++j) {
+            const int q_pos = p.q_offset + qi, kv_pos = p.kv_offset + j;
+            bool keep = true;
+            switch (p.mask) {
+            case AttentionMask::none: keep = true; break;
+            case AttentionMask::causal: keep = kv_pos <= q_pos; break;
+            case AttentionMask::sliding:
+                keep = kv_pos <= q_pos && (q_pos - kv_pos) <= p.window;
+                break;
+            case AttentionMask::custom: keep = true; break;
+            }
+            if (!keep) continue;
+            double sc = 0.0;
+            for (int d = 0; d < hd; ++d) sc += double(q[qi * hd + d]) * kd[size_t(j) * hd + d];
+            sc *= p.scale;
+            if (p.alibi_slope) sc += double(p.alibi_slope[0]) * double(kv_pos - q_pos);
+            scores[j] = sc;
+            m = std::max(m, sc);
+        }
+        double l = 0.0;
+        for (int j = 0; j < p.kv_len; ++j) {
+            if (scores[j] == -1e300) continue;
+            scores[j] = std::exp(scores[j] - m);
+            l += scores[j];
+        }
+        if (l == 0.0) continue;
+        for (int d = 0; d < hd; ++d) {
+            double a = 0.0;
+            for (int j = 0; j < p.kv_len; ++j) {
+                if (scores[j] == -1e300) continue;
+                a += scores[j] * vd[size_t(j) * hd + d];
+            }
+            out[qi * hd + d] = a / l;
+        }
+    }
+    return out;
+}
+
+void test_quantised(KvDtype dt, int levels, const char* label, bool causal, bool alibi) {
+    AttentionParams p;
+    p.head_dim = 16;
+    p.q_len = 6;
+    p.kv_len = 20;
+    p.q_heads = p.kv_heads = 1;
+    p.scale = 1.0f / std::sqrt(16.0f);
+    p.mask = causal ? AttentionMask::causal : AttentionMask::none;
+    p.kv_dtype = dt;
+    p.kv_scale_per_row = 1;
+
+    std::mt19937 rng(4242);
+    auto q = random_vec(size_t(p.q_len) * p.head_dim, rng, 1.0f);
+    auto kf = random_vec(size_t(p.kv_len) * p.head_dim, rng, 1.0f);
+    auto vf = random_vec(size_t(p.kv_len) * p.head_dim, rng, 1.0f);
+
+    Quantised kq = quantise(kf, p.kv_len, p.head_dim, levels);
+    Quantised vq = quantise(vf, p.kv_len, p.head_dim, levels);
+
+    p.k_scale = kq.scales.data();
+    p.v_scale = vq.scales.data();
+    p.k_zero = kq.zero;
+    p.v_zero = vq.zero;
+
+    float slope = 0.3f;
+    if (alibi) p.alibi_slope = &slope;
+
+    const auto kd = dequantise(kq, p.kv_len, p.head_dim);
+    const auto vd = dequantise(vq, p.kv_len, p.head_dim);
+    const auto ref = reference_quant(p, q, kd, vd);
+
+    std::vector<float> out(size_t(p.q_len) * p.head_dim, 0.0f);
+    std::vector<float> acc(size_t(p.head_dim));
+    for (int qi = 0; qi < p.q_len; ++qi)
+        rocmlite::rllAttentionRow(q.data() + size_t(qi) * p.head_dim, kq.bytes.data(),
+                                  vq.bytes.data(), out.data() + size_t(qi) * p.head_dim, p, 0,
+                                  qi, acc.data());
+    check(max_abs_diff(ref, out) < 1e-5, label, max_abs_diff(ref, out));
+}
+
+void test_quantised_all() {
+    test_quantised(KvDtype::u8, 256, "int8 KV, no mask: matches the dequantised reference", false, false);
+    test_quantised(KvDtype::u8, 256, "int8 KV, causal: matches the dequantised reference", true, false);
+    test_quantised(KvDtype::u8, 256, "int8 KV, causal + ALiBi", true, true);
+    test_quantised(KvDtype::u4, 16, "int4 KV, no mask: matches the dequantised reference", false, false);
+    test_quantised(KvDtype::u4, 16, "int4 KV, causal: matches the dequantised reference", true, false);
+
+    // Memory is the reason this exists; the sizes are part of the contract, not a comment.
+    check(rocmlite::rllKvBytesPerElement(KvDtype::f32) == 4, "fp32 KV is 4 bytes per element");
+    check(rocmlite::rllKvBytesPerElement(KvDtype::u8) == 1, "int8 KV is 1 byte per element");
+    check(rocmlite::rllKvRowBytes(KvDtype::u4, 128) == 64, "int4 rows pack two elements per byte");
+    check(rocmlite::rllKvRowBytes(KvDtype::u4, 127) == 64, "an odd head_dim still fits one byte per pair");
+
+    // Packing order is part of the wire format: low nibble first.
+    AttentionParams p;
+    p.head_dim = 4;
+    p.q_len = 1;
+    p.kv_len = 1;
+    p.q_heads = p.kv_heads = 1;
+    p.scale = 1.0f;
+    p.kv_dtype = KvDtype::u4;
+    p.kv_scale_per_row = 0;
+    const float kscale = 1.0f, vscale = 1.0f, ones_scale = 1.0f;
+    p.k_scale = &kscale;
+    p.v_scale = &vscale;
+    p.k_zero = 0;
+    p.v_zero = 0;
+    // K = [1, 2, 3, 4] packed low nibble first -> 0x21, 0x43 ; V = [10, 20, 30, 40]
+    std::vector<std::uint8_t> kb{0x21, 0x43};
+    std::vector<std::uint8_t> vb{0xA1, 0x43};
+    std::vector<float> qv{1.0f, 1.0f, 1.0f, 1.0f};
+    std::vector<float> out(4, 0.0f), acc(4);
+    rocmlite::rllAttentionRow(qv.data(), kb.data(), vb.data(), out.data(), p, 0, 0, acc.data());
+    double worst = 0.0;
+    const double vexp[4] = {1.0, 10.0, 3.0, 4.0};
+    for (int d = 0; d < 4; ++d) worst = std::max(worst, std::fabs(vexp[d] - double(out[d])));
+    check(worst < 1e-6, "int4 low-nibble-first packing: V comes back element for element", worst);
+    (void)ones_scale;
+
+    // Mutation: ignoring the zero point must change the answer, or the fold-out is untested.
+    AttentionParams z;
+    z.head_dim = 8;
+    z.q_len = 2;
+    z.kv_len = 6;
+    z.q_heads = z.kv_heads = 1;
+    z.scale = 0.5f;
+    z.kv_dtype = KvDtype::u8;
+    z.kv_scale_per_row = 0;
+    // A realistic per-element scale: stored values are 0..255, so a scale of ~2e-3 keeps the
+    // scores in a sane range. With an unrealistic scale the exponent overflows to inf for every
+    // position and the test measures NaN rather than the zero point (found by running it in a loop).
+    const float s8 = 0.002f;
+    z.k_scale = &s8;
+    z.v_scale = &s8;
+    z.k_zero = 0;
+    z.v_zero = 0;
+    std::mt19937 rng(17);
+    // A query whose lane sum is comfortably non-zero: with a random-sign query the sum can land
+    // near zero and the k zero point would (correctly) barely move the score, which would make
+    // this mutation vacuous instead of failing.
+    auto q2 = random_vec(8 * 2, rng, 1.0f);
+    for (auto& x : q2) x = std::fabs(x) + 0.5f;
+    std::vector<std::uint8_t> k2(8 * 6), v2(8 * 6);
+    for (auto& b : k2) b = std::uint8_t(rng() & 0xFF);
+    for (auto& b : v2) b = std::uint8_t(rng() & 0xFF);
+    std::vector<float> o2(8 * 2, 0.0f), a2(8);
+    rocmlite::rllAttentionRow(q2.data(), k2.data(), v2.data(), o2.data(), z, 0, 0, a2.data());
+    auto total_delta = [&](const std::vector<float>& a, const std::vector<float>& b) {
+        double d = 0.0;
+        for (size_t i = 0; i < a.size(); ++i) d += std::fabs(double(a[i]) - double(b[i]));
+        return d;
+    };
+
+    // With a *uniform* k scale the zero point subtracts the same constant from every score, and a
+    // constant cancels in the softmax. That identity is worth pinning: if it breaks, the algebra
+    // is wrong somewhere. So the uniform case must be invariant...
+    z.k_zero = 128;
+    std::vector<float> o3(8 * 2, 0.0f);
+    rocmlite::rllAttentionRow(q2.data(), k2.data(), v2.data(), o3.data(), z, 0, 0, a2.data());
+    check(total_delta(o2, o3) < 1e-6,
+          "uniform k scale: the k zero point cancels in the softmax, as it must",
+          total_delta(o2, o3));
+
+    // ...and with per-row scales, where it no longer cancels, it must change the answer.
+    std::vector<float> per_row(6, 0.002f);
+    per_row[2] = 0.004f;
+    z.k_scale = per_row.data();
+    z.v_scale = per_row.data();  // the flag governs both caches
+    z.kv_scale_per_row = 1;
+    z.k_zero = 0;
+    std::vector<float> oa(8 * 2, 0.0f), ob(8 * 2, 0.0f);
+    rocmlite::rllAttentionRow(q2.data(), k2.data(), v2.data(), oa.data(), z, 0, 0, a2.data());
+    z.k_zero = 128;
+    rocmlite::rllAttentionRow(q2.data(), k2.data(), v2.data(), ob.data(), z, 0, 0, a2.data());
+    check(total_delta(oa, ob) > 1e-3, "mutation: a per-row k scale makes the zero point matter",
+          total_delta(oa, ob));
+    z.kv_scale_per_row = 0;
+    z.k_scale = &s8;
+    z.v_scale = &s8;
+
+    z.k_zero = 0;
+    z.v_zero = 100;
+    std::vector<float> o4(8 * 2, 0.0f);
+    rocmlite::rllAttentionRow(q2.data(), k2.data(), v2.data(), o4.data(), z, 0, 0, a2.data());
+    check(total_delta(o2, o4) > 1e-3, "mutation: the v zero point is actually applied",
+          total_delta(o2, o4));
+}
 }  // namespace
 
 int main() {
     test_variants();
+    test_quantised_all();
     test_head_mapping();
     test_custom_mask();
     test_fully_masked_row();

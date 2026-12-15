@@ -15,7 +15,9 @@ still needs a GPU to prove.
 | GEMM, fp32 / bf16 (generic kernel) | **yes** | no allocation, no barrier beyond `__syncthreads`, no stream API |
 | GEMM, fp16 (packed `v_dot2_f32_f16`) | **yes** | same; the arch decision is made on the host from the device's own `gcnArchName` |
 | GEMM, int8 (`v_dot4_*`) | **yes** | same; the dispatcher's `K % 4 == 0`, `alpha == 1`, `beta == 0` checks are host-side predicates, not work |
-| attention (`rllAttentionKernel`) | **yes** | one thread per query row: no barrier, no shared memory, no LDS sizing |
+| GEMM, int4 (`v_dot8_*`) | n/a | there is no int4 GEMM kernel yet — only the `rllSdot8`/`rllUdot8` primitives — so there is nothing to capture. The primitives themselves are pure and device-side |
+| attention (`rllAttentionKernel`), fp32 KV | **yes** | one thread per query row: no barrier, no shared memory, no LDS sizing |
+| attention, **int8 KV** and **int4 KV** | **yes** | same kernel, same signature: the packed cache is read through the params, not allocated per launch. 4x / 8x less KV memory and still recordable |
 | alpha/beta as **host** scalars | **yes** | the common case |
 | alpha/beta as **device** scalars | **no — declined** | reading them needs a synchronous device-to-host copy, which is illegal inside a capture. `tryDispatch` returns `false` with a specific reason so the caller keeps its clean `not_implemented` and can choose another path |
 

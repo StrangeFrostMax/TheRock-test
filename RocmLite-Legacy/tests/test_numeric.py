@@ -70,7 +70,27 @@ class FallbackCompileTests(unittest.TestCase):
         self.assertGreaterEqual(count, 25, "kernel model suite lost checks")
         run = self._build_and_run("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"])
         count = int(run.stdout.strip().split(":")[1].split()[0])
-        self.assertGreaterEqual(count, 30, "attention suite lost checks")
+        self.assertGreaterEqual(count, 40, "attention suite lost checks")
+
+    def test_attention_is_clean_under_sanitizers(self):
+        """An out-of-bounds scale read passed 45 checks and only ASan found it: keep a run.
+
+        Both the fp32 and the quantised path dereference caller-supplied buffers, so a build that
+        trips ASan or UBSan here is a real defect, not noise.
+        """
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "check"
+            cmd = [compiler(), "-std=c++17", "-O1", "-g", "-fsanitize=address,undefined",
+                   f"-I{COMPAT}", "-DROCMLITE_ATTENTION_HOST",
+                   str(HERE / "attention_check.cpp"), "-o", str(binary)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
+            if build.returncode != 0:
+                self.skipTest("compiler does not support -fsanitize=address,undefined")
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("PASSED", run.stdout)
+            self.assertNotIn("runtime error", run.stderr)
 
     def test_headers_are_ascii(self):
         """Cheap guard: a stray non-ASCII byte in a kernel header is a nasty surprise."""

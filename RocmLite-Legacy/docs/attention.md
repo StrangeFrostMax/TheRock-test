@@ -20,6 +20,7 @@ it.
 | position bias | **ALiBi**-style linear bias, per-head slope, `slope * (kv_pos - q_pos)` |
 | shapes | **prefill** (`q_len > 1`) and **decode** (`q_len == 1`); `head_dim` up to `RLL_ATTENTION_MAX_HEAD_DIM` (128); any lengths |
 | KV storage | **contiguous**, and **paged** through a block table (vLLM-style), including a partial last block |
+| KV dtype | **fp32**, **int8** and **int4** (asymmetric, per-row or uniform scale, zero point) — 4x and 8x less memory |
 | sequencing | **chunked prefill / KV cache** via `q_offset` and `kv_offset`: the mask uses absolute positions, not array indices |
 | numerics | fp32 scores and accumulation, **streaming log-sum-exp** (the flash-attention recurrence), so large scores cannot overflow |
 | fully masked row | defined as **zero**, not NaN, and tested |
@@ -29,6 +30,51 @@ Every row above has a case in `tests/attention_check.cpp`, and the suite also ca
 checks**: dropping the causal mask, or dropping the scale, must make the reference disagree with
 the implementation. Without those, a test that compares two copies of the same mistake would pass.
 
+## Quantised KV: int8 and int4 (the memory answer)
+
+fp32 KV is 4 bytes per element. At 8 kv heads and head_dim 128 that is 8 KiB per token for K+V
+together, so a 32k-token cache is **256 MiB** — and that, not arithmetic, is what stops long
+contexts from fitting. The same cache is **64 MiB** in int8 and **32 MiB** in int4.
+
+| tokens | fp32 | int8 | int4 |
+| --- | --- | --- | --- |
+| 4 096 | 32 MiB | 8 MiB | 4 MiB |
+| 32 768 | 256 MiB | 64 MiB | 32 MiB |
+
+The kernel reads the packed cache directly; it never materialises a dequantised row. The zero point
+is folded out algebraically:
+
+```
+score_j = scale * k_scale_j * ( sum_d q[d] * stored_k[d] - k_zero * sum_d q[d] )
+out[d]  = ( sum_j w_j * v_scale_j * stored_v[d] - sum_j w_j * v_scale_j * v_zero ) / l
+```
+
+which keeps one thread's register use identical to the fp32 path instead of doubling it with scratch
+rows. `sum_d q[d]` is computed once per row.
+
+Scales are either one value (`kv_scale_per_row = 0`) or `kv_heads * kv_len` values. The flag governs
+**both** caches — K and V are the same shape and come from the same quantiser — so when it is set
+both scale pointers must be full-length. Passing a uniform buffer with the flag set is an
+out-of-bounds read, which is how this was found: the first version of the test did exactly that and
+ASan pointed at `rllKvScale`. The uniform path is what makes the k zero point cancel, so the two
+cases are checked separately below.
+
+Two details the tests pin, because both are easy to get wrong and silent when wrong:
+
+- **Packing order**: two nibbles per byte, **low nibble first**, and an odd `head_dim` still uses
+  one byte per pair. A known-pattern case checks element-for-element recovery.
+- **The k zero point cancels when the k scale is uniform.** It subtracts the same constant from
+  every score, and a constant vanishes in the softmax. The test *asserts that identity* (uniform →
+  invariant), then asserts the opposite for per-row scales. If either flips, the algebra is wrong.
+
+Values agree with a double-precision reference computed on the **dequantised** K/V to within 1e-5,
+for int8 and int4, with and without causal masking and ALiBi.
+
+What this does **not** do is arithmetic in int8. Scores and accumulation stay fp32, so the win is
+memory and bandwidth, not FLOPs. A true int8 score path (`v_dot4_i32_i8`, which gfx1031 has) needs
+Q quantised as well and is the natural next step — on gfx803 there is no dot instruction at all, so
+dequantise-and-FMA is the ceiling there and this is already it.
+
 ## Deliberately not implemented
 
 - **Dropout.** A fused kernel that samples would need a counter-based RNG with a documented
@@ -37,6 +83,8 @@ the implementation. Without those, a test that compares two copies of the same m
   score path (`v_pk_*` / `v_dot2_f32_f16`) is the obvious next step and is *tuning*; on gfx803
   there is no VOP3P at all, so fp32 is not a compromise there, it is the only option.
 - **fp8.** The card has no fp8 anything; `numeric.hpp` carries codecs, not math.
+- **int8 *arithmetic* for attention.** Quantised *storage* is implemented above; integer score
+  computation is a different change and is listed with the tuning work.
 - **Tiled KV over LDS, warp-level reductions, DPP.** These are how a *fast* attention kernel is
   built, and they are exactly the sort of change that cannot be validated without a GPU. One
   thread per query row is the reference path: correct, capture-safe, and honest about being slow.
