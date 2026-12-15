@@ -128,6 +128,35 @@ implementation is wrong:
   a row of cancelling terms can have a large *relative* error while every element is inside half a
   step.
 
+## The batched half
+
+A matvec re-reads the activation vector once per output row. That is free at batch 1 and is the
+whole cost as soon as the batch is not one, so `compat/rocmlite/polaris_tile.hpp` computes
+**eight output rows per wave**: `piGemmTileLaneQ4_0` reads an activation block once and multiplies
+it against eight weight rows, cutting activation traffic by eight while weight traffic — the part
+that cannot be shared — stays the same. `piGemmTileQ4_0` and `piGemmTileI4_32` add the reduction,
+one LDS slice per row (`PG_TILE_SCRATCH_FLOATS` = 512 floats per wave).
+
+Eight rows and not sixteen: eight accumulators plus the block under decode fits the 256-VGPR
+budget that keeps two waves resident, and doubling the rows would halve the resident waves. That
+trade is unmeasured, and the fixture that would settle it is in the list below.
+
+The reuse is the reason the tile exists, and it is invisible to every numerical check — a tile
+that re-reads the activation inside the row loop computes exactly the same floats. So
+`tests/test_polaris.py` reads the source and requires one `act[b]` per lane function, bound to a
+local before the row loop, and mutates the file to prove that reading can fail.
+`tests/polaris_tile_check.cpp` covers the arithmetic: 1280 checks, each tile row against a double
+GEMM, against the same row through the matvec (which catches a row-index swap a GEMM reference
+written from the same idea would not), both layouts, and every row inside its quantisation bound.
+
+What is *not* written: staging a column of activations through LDS so several waves share a wider
+tile. That is the step where the 32 banks matter — a stride-1 float array read by 64 lanes is a
+2-way conflict, which is why the tree's first halving costs two cycles rather than one, and why a
+wider tile wants a padded stride rather than 32 — and it is device-only code that no host check
+here can reach, so it is not written rather than written unverified.
+
+## The reduction
+
 The reduction is an LDS tree rather than a wave shuffle, and not for taste: `wave_audit.py`
 refuses `__shfl_*` in device sources because those constructs change meaning between a 64-lane and
 a 32-lane part, and this repository emits code for both. The tree costs six `s_barrier`s per row —
@@ -168,7 +197,10 @@ number on this page is an instruction count:
    that fusion is worth anything on a part with no dot.
 5. **`v_sad_u8` distance** versus a subtract-abs-sum loop: if the instruction is not faster, the
    retrieval avenue loses its substrate.
-6. **The matvec's two weight layouts against each other**: the repacked layout is half the
+6. **Eight rows per wave against four and sixteen**: the register budget argument for
+   `PG_ROWS` is an occupancy argument, and occupancy is the one thing a host check cannot see. The
+   fixture is a prefill-shaped pass over a 0.5B model's 4-bit matrices.
+7. **The matvec's two weight layouts against each other**: the repacked layout is half the
    instructions per block, and whether that shows up at all depends on whether the kernel is
    bandwidth-bound — which is the whole argument for the packing. A 0.5B-parameter model's GEMV
    is the fixture; if the repack does not help, the unpack-first route is the one to ship, because

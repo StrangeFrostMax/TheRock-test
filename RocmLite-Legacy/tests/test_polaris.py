@@ -230,10 +230,50 @@ int main() { return 0; }
             run = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_the_tile_reads_the_activation_once_per_block(self) -> None:
+        """The eight-row tile exists to reuse one activation read across eight rows.
+
+        That is a property of the source and not of its output: a tile that re-read the activation
+        inside the row loop computes *exactly* the same floats, so no numerical check -- here or in
+        `tests/polaris_tile_check.cpp` -- can see the difference. So this reads the two lane
+        functions and requires the read to be bound to a local before the row loop, then performs
+        the mutation that breaks it and requires the same reading to notice.
+        """
+        code = "\n".join(line for line in
+                         (COMPAT / "rocmlite" / "polaris_tile.hpp").read_text(encoding="utf-8")
+                         .splitlines() if not line.strip().startswith("//"))
+        self.assertEqual(code.count("act[b]"), 2,
+                         "each lane function must read the activation block exactly once")
+
+        def placement(text: str) -> dict:
+            """For each lane function: (read before the row loop, read inside it)."""
+            found = {}
+            for fn in ("piGemmTileLaneQ4_0", "piGemmTileLaneI4_32"):
+                body = text[text.index(fn):]
+                body = body[:body.index("\n}")]
+                head, _, tail = body.partition("for(int r = 0; r < PG_ROWS; ++r)")
+                found[fn] = ("act[b]" in head, "act[b]" in tail)
+            return found
+
+        good = placement(code)
+        for fn, (before, inside) in good.items():
+            self.assertTrue(before, f"{fn} does not bind the activation before the row loop")
+            self.assertFalse(inside, f"{fn} re-reads the activation inside the row loop")
+
+        # The mutation: drop the local binding and read through the index in the loop. Same
+        # numbers, same instruction count per row -- which is exactly the bug this guards.
+        mutated = code.replace("const piBlockQ8_0 a  = act[b];", "")
+        mutated = mutated.replace(", a));", ", act[b]));")
+        self.assertEqual(mutated.count("act[b]"), 2, "the mutation should leave the same read count")
+        for fn, (before, inside) in placement(mutated).items():
+            self.assertFalse(before, f"the mutation moved {fn}'s read into the loop")
+            self.assertTrue(inside, f"the mutation did not put {fn}'s read inside the loop")
+
     def test_the_doc_names_the_matvec_entry_points(self) -> None:
         """The page that describes the 580's kernels names the functions that exist."""
         text = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
-        for name in ("piGemvRowQ4_0", "piRepackQ4_0ToI4_32", "piSadRowQ8", "piQuantiseRowQ8_0"):
+        for name in ("piGemvRowQ4_0", "piRepackQ4_0ToI4_32", "piSadRowQ8", "piQuantiseRowQ8_0",
+                     "piGemmTileQ4_0"):
             self.assertIn(name, text, f"docs/polaris-int.md does not mention {name}")
 
     def test_the_doc_names_every_primitive(self) -> None:
