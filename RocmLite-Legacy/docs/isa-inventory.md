@@ -116,23 +116,19 @@ list, and the inventory is the place where "we could not" is written down next t
 Instruction counts and structural arguments only. Nothing here is a speedup and nothing has been
 timed; the ordering is about what would change a decision, not about what is fastest.
 
-1. **A 16-bit rung in the matvec.** `pi_dot_i16x2` exists; nothing consumes it. A Q16 weight format
-   with int16 activations is two products per instruction at 16-bit precision, and the error bound
-   is the same derivation the int4 rung uses. The work is a block format and a quantiser, both
-   host-checkable, and the open question is accuracy against int8 on a real model — a measurement.
-2. **The SAD family for retrieval and for K-quant scale search.** `pi_sad_u8x4` is used; the
+1. **The SAD family for retrieval and for K-quant scale search.** `pi_sad_u8x4` is used; the
    masked forms are not. A masked distance is block-sparse similarity in one instruction, and
    `v_qsad_pk_u16_u8` gives two partial sums per instruction instead of one. Cheap to add (the
    arithmetic is a few lines and the check is a 64-bit reference), and it makes the distance path
    honest about what the hardware offers.
-3. **`v_perm_b32` for the int4→int8 widening in the mixed dot.** The 6700 XT path widens nibbles to
+2. **`v_perm_b32` for the int4→int8 widening in the mixed dot.** The 6700 XT path widens nibbles to
    bytes with shifts and ORs before two `v_dot4_i32_i8`; a byte permute with sign extension
    replaces part of that chain. This is the one place a count can be argued both ways, which is
    exactly why it needs a counter rather than a claim.
-4. **The pack-and-convert ops in the quantiser.** `v_cvt_pknorm_u16_f32` and `v_cvt_pk_u8_f32` do
+3. **The pack-and-convert ops in the quantiser.** `v_cvt_pknorm_u16_f32` and `v_cvt_pk_u8_f32` do
    scale-and-pack in one instruction; the codecs currently do it with multiplies and conversions.
    The risk is rounding mode, which the existing bounds already pin, so the change is checkable.
-5. **`__builtin_amdgcn_s_memrealtime` in a gate.** Not an AI feature: it is how a kernel times
+4. **`__builtin_amdgcn_s_memrealtime` in a gate.** Not an AI feature: it is how a kernel times
    itself on the target machine, which is the measurement this repository keeps saying it cannot
    take. A gate that reports a cycle count instead of "not timed" would be the first number here
    that is not an instruction count.
@@ -140,6 +136,39 @@ timed; the ordering is about what would change a decision, not about what is fas
 Two things the inventory deliberately does *not* recommend: anything built on `dot8/9/11/12`
 (absent, so it would be emulation dressed as a kernel), and anything that needs matrix cores
 (absent, and the premise of the whole fallback is that they are).
+
+### Priced out: a 16-bit weight format for `pi_dot_i16x2`
+
+The primitive exists and nothing consumes it, which invites the next step: a Q16 block format and
+a quantiser, so `v_dot2_i32_i16` has a caller. Doing the arithmetic first says don't — at least not
+as the first thing, and not for weights.
+
+Per 32-element block, against the two rungs that already exist:
+
+| format | bytes | products per instruction | instructions per block |
+| --- | --- | --- | --- |
+| `Q8_0` (int8 weights, int8 activation) | 34 | 4 (`v_dot4_i32_i8`) | 8 |
+| `I4_32` (int4 weights, int8 activation) | 18 | 8 (`v_dot8_i32_i4`) | 4 |
+| Q16 (int16 weights, int16 activation) | 66 | 2 (`v_dot2_i32_i16`) | 16 |
+| fp16 weights, fp16 activation | 66 | 2 (`v_dot2_f32_f16`) | 16 |
+
+Q16 costs 1.9× the bytes of `Q8_0` *and* twice the instructions per block, and it buys about eight
+more mantissa bits. fp16 costs exactly the same bytes and exactly the same instructions per block
+and brings an 11-bit mantissa **plus an exponent**, with no quantiser, no scale read and no error
+bound to derive — and `v_dot2_f32_f16` is a rung this repository already runs. So on this card a
+fixed-point 16-bit *weight* format is dominated by the fp16 rung on every axis except exact
+integer accumulation.
+
+What would still justify the rung, and what to look for instead: **bit-reproducibility** (an
+integer sum is the same on every device and every compiler, where fp16 accumulation order is not),
+and **int16 activations** where a per-block scale multiply is the thing you want to avoid. Neither
+is worth a format this project would have to maintain, and neither is what the vocabulary of a
+real inference engine would consume.
+
+The primitive stays anyway: it is the rung that shows the difference between the two cards is an
+*instruction*, not a width, it cost ten checks to verify, and the alternative — deleting it and
+leaving `docs/isa-dot-matrix.md`'s wrong cell in place — is how a capability stays invisible for
+a year.
 
 ## What none of this proves
 
