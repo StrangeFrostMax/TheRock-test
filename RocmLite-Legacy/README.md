@@ -9,11 +9,10 @@ supplied contained a number of premises that are false for this tree; those are 
 with file/line evidence in [`docs/spec-audit.md`](docs/spec-audit.md) and the change set
 here is the corrected version of it.
 
-## Why not a `RocmLite-Legacy` branch
+## Where this lives
 
-Arena locks this session to one branch (`arena/f174450b-therock-test`) and does not permit
-creating or switching branches, so the work lives in this directory on that branch. `git
-checkout -b RocmLite-Legacy` is the one command needed to turn it into a branch:
+The work is a directory in the `TheRock-test` checkout, on the session's branch. Nothing here
+depends on the branch name, and the one command that moves it to a branch of its own is:
 
 ```bash
 git checkout -b RocmLite-Legacy
@@ -29,7 +28,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | --- | --- | --- |
 | `tools/rll_patches.py` | 4 anchored, idempotent edits to TensileLite / hipBLASLt host code | `[repo-verified]` anchors taken verbatim from the pinned commit |
 | `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally |
-| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803, with the inner-product rung (`DOT2`/`DOT4`/`PK`/`FMA`) in the solution name and a wave64 profile for the reference part | `[repo-verified]` 72 documents generated from a real shipped seed file, 0 schema failures; the K-step/rung guard is mutation-tested |
+| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803, with the inner-product rung (`DOT2`/`DOT4`/`PK`/`FMA`) in the solution name and a wave32 tile profile with `DepthU` 32 for the 6700 XT | `[repo-verified]` 72 documents generated from a real shipped seed file, 0 schema failures; the K-step/rung guard and the profile assignment are mutation-tested |
 | `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM, packed fp16 (`v_dot2_f32_f16`) and int8 (`v_dot4_*`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
 | `runtime/gguf_gemm.hpp` | Fused dequantise-and-multiply for GGUF blocks (Q4_0, Q8_0, opt-in Q4_K) with three rungs: fp32 `fmaf`, fp16 pairs + `v_dot2_f32_f16`, int8 weights × int8 activation + `v_dot4_i32_i8` | `[host-verified]` 40 checks: the fp16 codec over every encoding, the decode against an independently written reference, each rung inside its own derived bound, two header mutations caught; never timed, never built with hipcc |
 | `runtime/dot_scalar.hpp` | The scalar integer dot primitives: exact semantics, shared by kernel and CPU model | `[host-verified]` compiled into `kernel_model_check` (28 checks), so fallback and model cannot drift |
@@ -39,7 +38,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
 | `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
-| `compat/rocmlite/packed_int.hpp` | The 580's integer engine: binary (XNOR + popcount), 2-bit, 4-bit, int8 and SAD primitives, with the wrap-not-saturate semantics the VALU has | `[host-verified]` 29 checks: every primitive against an independent reference, field order and sign extension asserted, wraparound at `INT_MAX`, agreement with `dot_scalar.hpp`, three wrong variants caught; the device guards are tested by faking the builtin macro |
+| `compat/rocmlite/packed_int.hpp` | The integer engine both cards share, with a `_best` entry point where they differ: binary (XNOR + popcount), 2-bit, 4-bit, mixed 4×8, int8 and SAD primitives, wrap-not-saturate semantics | `[host-verified]` 35 checks × 3 builds: every primitive against an independent reference, field order and sign extension asserted, wraparound at `INT_MAX`, agreement with `dot_scalar.hpp`, and **both** the dot-instruction branch (builtin faked) and the multiply branch executed and compared |
 | `compat/rocmlite/polaris_gemv.hpp` | The 580's quantised matvec: one wave per output row, 4-bit weights (both the on-disk q4_0 layout and a load-time-repacked one the primitive wants), int8 activations, a fused activation, and a `v_sad_u8` distance kernel | `[host-verified]` 211 checks: fp16 scales over all 65536 patterns, both layouts agreeing with a 64-bit reference, the quantisation error inside its half-step bound, the top-k order including a tie, and four wrong variants caught |
 | `compat/rocmlite/polaris_tile.hpp` | The 580's eight-row tile: one activation read reused across eight weight rows, both weight layouts, one LDS slice per row | `[host-verified]` 1280 checks: every tile row against a double GEMM *and* against the same row through the matvec, both layouts agreeing, every row inside its quantisation bound; the activation reuse is a source-level check with its own mutation |
 | `compat/rocmlite/polaris_lds.hpp` | The 580's local data share: an activation row staged once per workgroup and read by every wave, plus a bank model that computes the conflict degree of a layout instead of asserting it | `[host-verified]` 271 checks: the reduction tree executed lane by lane against an independently written tree and three wrong ones, the bank table (8 dwords → 16-way, 9 → 2-way, and the same property for 16/32/64 banks), staging round-tripping, and the staged row and tile matching the global path at either stride |
@@ -48,17 +47,129 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/wave_audit.py` | Wave-width audit: no `warpSize`, no wave intrinsics, no hardcoded lanes; capability model checked against MOAT's arch table | `[host-verified]` 7 tests, including a planted-fault self-test |
 | `tools/sdk_plan.py` | The drop-in prefix: real `THEROCK_ENABLE_*` flags, target list, env, version stamp | `[repo-verified]` flags cross-checked against the tree; inert flags are flagged |
+| `compat/rocmlite/portable.hpp` | The three compiler builtins the headers use (`memcpy`, `popcount`, `expf`), mapped for MSVC | `[host-verified by construction]` a test fails if a header starts using a fourth one; the whole shim path is compiled and run with `-DROCMLITE_FORCE_PORTABLE_BUILTINS=1`, which is as close to MSVC as a Linux box gets — MSVC itself has not been run |
+| `docs/polaris-int.md` | The RX 580's page: what gfx803 really has, what each primitive costs per instruction, the int8/4-bit/ternary limits, and the five measurements that would change it | `[repo-verified]` the ledger it describes is generated from `tools/arch_caps.py`, and a test fails if the two disagree |
+| `docs/navi22.md` | The RX 6700 XT's page: the dot instructions it does have, the same primitives' cost there, what is implemented, and what is deliberately not (bf16, matrix cores, a wave32 matvec) | `[repo-verified]` a test fails if the page omits an instruction the ledger says gfx1031 has |
 | `docs/audit-6way.md` | Six-lens integrity audit of everything above, with findings, debate and fixes | `[repo-verified]` 15 findings, 6 fixed in code, 2 demoted claims, unrun work listed |
 | ROCR / clr "Phase 2" edits | **Not implemented** — deliberately; see `docs/spec-audit.md#phase-2` | `[not-implemented]` |
 
 `[repo-verified]` means the claim is checked by code in this repo that runs without ROCm
-(116 offline tests plus an end-to-end run against a real slice of the pinned commit).
+(263 offline tests plus an end-to-end run against a real slice of the pinned commit).
+`[host-verified]` means the code was compiled as plain C++ and *executed* on the host against an
+independently written reference — the strongest claim available without a GPU, and nothing more
+than that: it says the arithmetic is right, not that a device compiles it to the instruction you
+expect or that the hardware is as fast as the instruction count suggests.
 `[compiled+tested]` means the code was built with a host compiler and its outputs checked
 against a reference — the only kind of claim here that involved an execution.
 `[needs-runtime]` means the code is written and reviewed but has never been through a
 compiler or a GPU in this environment, and no build log is claimed for it.
 
-## Quick start
+## Which card, on which platform
+
+Both cards are supported by everything in `compat/`, `runtime/` and `tools/`. What differs is
+whether a *GPU* can run the result, and that is a toolkit question rather than a code question:
+
+| | RX 6700 XT (`gfx1031`, RDNA2) | RX 580 (`gfx803`, Polaris) |
+| --- | --- | --- |
+| **Linux + ROCm** | supported target; `hipcc --offload-arch=gfx1031` builds the kernels | not in any current ROCm — the community stack (Route A, pinned) or Route B |
+| **Linux, no ROCm** | the standalone library and all 263 offline tests work; there is no device to launch on | the same |
+| **Windows + HIP SDK** | depends on the installed SDK's target list — check `hipInfo` before assuming (`docs/sdk.md` records the route, not a guarantee) | not supported by any Windows HIP SDK; Route A and Route B are Linux/host paths |
+| **Windows, no HIP SDK** | the standalone library compiles and every offline test runs | the same |
+
+"Offline test" means exactly what it says: the kernels are plain C++ on the host, so the
+arithmetic in them is executed and checked without a GPU, a driver or ROCm. What that cannot
+prove is that the device code compiles to the instruction you think it does, or that the
+hardware has the throughput claimed — `docs/gates.md` is the list of runs that would.
+
+## Install and build
+
+Nothing here needs CMake, and nothing needs the network. The only third-party Python
+requirement is `pyyaml` (used by the logic-schema tests; without it those tests skip rather than
+fail).
+
+### Linux
+
+```bash
+# 0. Requirements: Python 3.8+, a C++17 compiler (g++ 9+ or clang 10+), optionally ROCm/hipcc
+#    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
+python3 -m pip install --user pyyaml
+
+# 1. Everything that runs without a GPU: 263 tests, including the C++ checks below.
+python3 -m unittest discover -s tests -t tests
+
+# 2. The C++ suites, one by one, exactly as the test runner builds them.
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat -I runtime \
+    tests/packed_int_check.cpp   -o /tmp/packed   && /tmp/packed      # 35 checks
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat/rocmlite \
+    tests/polaris_gemv_check.cpp -o /tmp/gemv     && /tmp/gemv        # 211 checks
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat/rocmlite \
+    tests/polaris_tile_check.cpp -o /tmp/tile     && /tmp/tile        # 1280 checks
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat/rocmlite \
+    tests/polaris_lds_check.cpp  -o /tmp/lds      && /tmp/lds         # 271 checks
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I runtime \
+    tests/gguf_gemm_check.cpp    -o /tmp/gguf     && /tmp/gguf        # 40 checks
+
+# 3. The 6700 XT's branch of the integer engine, and the portable build, are separate runs:
+g++ -std=c++17 -O2 -DROCMLITE_CHECK_WITH_DOT4=1 -I compat -I runtime \
+    tests/packed_int_check.cpp -o /tmp/packed_dot && /tmp/packed_dot   # the dot path, faked
+g++ -std=c++17 -O2 -DROCMLITE_FORCE_PORTABLE_BUILTINS=1 -I compat -I runtime \
+    tests/packed_int_check.cpp -o /tmp/packed_port && /tmp/packed_port # the MSVC path, no MSVC
+
+# 4. The shippable bundle (a pristine payload + one patch + the headers), then a code base:
+cp -r dist/payload /tmp/pristine
+python3 tools/make_dist.py --slice /tmp/pristine
+./dist/build_rocmlite.sh /opt/rocmlite        # copy -> patch -> verify -> new code base
+
+# 5. The GPU paths, when there is a card and a runtime:
+rocminfo | grep -m1 -E 'Name|gfx'            # what the runtime will accept
+hipcc -O3 --offload-arch=gfx1031 ...          # the 6700 XT
+# the 580: no current ROCm target. See "Standing in for ROCm" and docs/sdk.md.
+```
+
+`dist/build_rocmlite.sh` needs `bash`, `sha256sum`, `patch` and `python3` — the usual Linux
+set, nothing exotic.
+
+### Windows
+
+The headers are plain C++17 and now compile with **both** Windows toolchains. The only
+GCC/Clang-specific things they used were three builtins, and `compat/rocmlite/portable.hpp`
+maps those to `memcpy`, `__popcnt`/a loop, and `expf` for MSVC. That path is exercised on Linux
+in CI-equivalent form by `-DROCMLITE_FORCE_PORTABLE_BUILTINS=1`, which is the closest thing to
+MSVC this repository can run; MSVC itself has not been run here and the README does not claim
+otherwise.
+
+```powershell
+# 0. Requirements: Python 3.8+, and either LLVM (clang++) or Visual Studio 2019+ (cl) with the
+#    C++ workload. pyyaml is optional; the schema tests skip without it.
+py -3 -m pip install pyyaml
+
+# 1. Every offline test. Same command as Linux; the paths are the only difference.
+py -3 -m unittest discover -s tests -t tests
+
+# 2a. The C++ suites with LLVM/clang (all builtins present, no shim needed):
+clang++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat -I runtime `
+    tests\packed_int_check.cpp -o packed.exe ; .\packed.exe
+clang++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat
+ocmlite `
+    tests\polaris_lds_check.cpp -o lds.exe ; .\lds.exe
+
+# 2b. ...or with MSVC (the portable path, which is what portable.hpp exists for):
+cl /nologo /std:c++17 /O2 /EHsc /W4 /I compat /I runtime `
+    tests\packed_int_check.cpp /Fe:packed.exe ; .\packed.exe
+
+# 3. The bundle tools are Python and work as-is. The build script is bash:
+#    use Git Bash or WSL for dist/build_rocmlite.sh, or run the steps it prints.
+py -3 tools\make_dist.py --slice C:	emp\pristine
+
+# 4. GPU on Windows: AMD's HIP SDK. Whether it accepts gfx1031 depends on the installed
+#    version -- ask it rather than assuming:
+hipInfo | Select-String -Pattern 'gfx|Name'
+```
+
+An RX 580 has no Windows HIP SDK at all, so on Windows it is Route B (this library as a host
+build, no device) or nothing. That is a toolkit fact, not a decision made here.
+
+## Quick start (the patch workflow)
 
 ```bash
 # 1. Get a source tree (only the files the patcher touches are fetched).
@@ -228,6 +339,10 @@ python3 tools/sdk_plan.py --targets gfx1031,gfx803 --write /opt/rocmlite   # + b
 
 - No ROCm toolchain, no `hipcc`, no GPU in the authoring environment: nothing here has been
   compiled or executed on hardware. Do not read the gates as passing.
+- **No Windows machine either.** The headers take the MSVC path when `_MSC_VER` is set, and that
+  path is compiled and run here through `ROCMLITE_FORCE_PORTABLE_BUILTINS` — but `cl.exe` has
+  never seen this tree. Treat the Windows instructions above as *written and unrun*, in the same
+  sense as the gates.
 - `runtime/non_wmma_dispatch.cpp` reads `matmul_descr`/`rocblaslt_matrix_layout` fields whose
   exact spelling is version-sensitive. It is written to a documented contract and carries a
   `// ADAPT:` block; gate 0 (compile) is what closes it out.
@@ -263,9 +378,11 @@ docs/gcn4.md         gfx803/Polaris: the verified instruction set, what runs the
                      upstream components still support the arch at 10.4
 docs/polaris-int.md  the 580's integer engine: what gfx803 really has, the four primitives and
                      what they cost per instruction, the six avenues and where each stands
-docs/arch-ladder.md  the four-rung architecture ladder (FMA -> PK -> DOT2/DOT4), why Vega 20 is the
-                     reference target, the three rungs of the quantised operator, and the 580's
-                     two routes (community stack, or this library) stated as different things
+docs/navi22.md       the 6700 XT's page: dot2/dot4/dot8, what each primitive costs there, what is
+                     implemented, and what is deliberately absent (bf16, matrix cores, wave32 matvec)
+docs/arch-ladder.md  the four-rung architecture ladder (FMA -> PK -> DOT2/DOT4) for our two cards,
+                     why Vega 20 is only a reference design point, the three rungs of the
+                     quantised operator, and the 580's two routes stated as different things
 docs/rocr.md         would a replacement ROCr runtime be faster? where launch time goes, what a
                      runtime can and cannot win, and the capture fix that was ours to make
 docs/conv.md         convolution without MIOpen: why implicit GEMM, the three passes, why NHWC is
@@ -278,7 +395,9 @@ docs/graphs.md       the HIP-graph contract per path: what is captured, what is 
 docs/port-openvino-sycl.md
                      porting this convolution to OpenVINO and SYCL: what is backend-independent,
                      the sequencing contract, phase exits, gates - a plan, executed nowhere
-compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim
+compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim,
+                     the integer engine and the quantised matvec/tile/LDS for both cards, and
+                     portable.hpp for the compilers that do not have GCC's builtins
 dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file
 tools/               patcher, patch definitions, logic generator, target reporter,

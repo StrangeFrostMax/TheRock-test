@@ -27,7 +27,12 @@
 //   pi_binary_dot32   1 popcount + 1 xnor  -> 32 products   (the reason to write BNN kernels)
 //   pi_dot_i2x16      16 x mad             -> 16 products   (ternary/2-bit, packed 4:1 in memory)
 //   pi_dot_i4x8        8 x mad             ->  8 products   (packed 2:1 in memory)
+//   pi_dot_i4x8_i8x8   8 x mad             ->  8 products   (4-bit weights by int8 activations)
 //   pi_dot_i8x4        4 x mad + 3 adds    ->  4 products   (no compression; bandwidth parity)
+//
+// The last two are the ones where the two cards differ, and `_best` is the switch: on a part with
+// `v_dot4_i32_i8` the mixed dot widens nibbles to bytes and takes two dot instructions instead of
+// eight multiplies; on gfx803 there is nothing to switch to.
 //
 // Those counts are instruction *counts* derived from the ISA, not throughput: nothing in this
 // repository has been timed, and this header makes no rate claim. What it does claim, and what
@@ -48,6 +53,8 @@
 #define ROCMLITE_PACKED_INT_HPP
 
 #include <cstdint>
+
+#include "portable.hpp"
 
 #if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
 #define ROCMLITE_PI_DEVICE __device__ __forceinline__
@@ -195,6 +202,24 @@ ROCMLITE_PI_DEVICE int pi_dot_i4x8_i8x8(unsigned w, unsigned a_lo, unsigned a_hi
     return pi_wrap_add_i32(sum, acc);
 }
 
+/// Eight four-bit fields widened to eight int8 *bytes*, as two dwords. The intermediate the dot
+/// instruction needs: `v_dot4_i32_i8` multiplies bytes, so a nibble has to become one before it can
+/// be used, and that widening is the cost that decides whether the dot path is worth taking.
+ROCMLITE_PI_DEVICE void pi_unpack_i4x8_to_bytes(unsigned w, unsigned* lo, unsigned* hi)
+{
+    signed char v[8];
+    pi_unpack_i4x8(w, v);
+    unsigned l = 0;
+    unsigned h = 0;
+    for(int i = 0; i < 4; ++i)
+    {
+        l |= static_cast<unsigned>(static_cast<unsigned char>(v[i])) << (8 * i);
+        h |= static_cast<unsigned>(static_cast<unsigned char>(v[4 + i])) << (8 * i);
+    }
+    *lo = l;
+    *hi = h;
+}
+
 // --------------------------------------------------------------------------- 8-bit
 
 /// Four signed 8-bit products: the function `v_dot4_i32_i8` computes, which gfx803 does not have.
@@ -220,6 +245,32 @@ ROCMLITE_PI_DEVICE int pi_dot_i8x4_best(unsigned a, unsigned b, int acc)
     return __builtin_amdgcn_sdot4(static_cast<int>(a), static_cast<int>(b), acc, false);
 #else
     return pi_dot_i8x4(a, b, acc);
+#endif
+}
+
+/// The mixed 4-bit-by-int8 dot, using the dot instruction where the part has one.
+///
+/// No instruction computes eight int4-by-int8 products on either card, so this is a choice between
+/// two sequences rather than a choice of instruction:
+///
+///   * **gfx803** -- eight `v_mad_i32_i24`, which is `pi_dot_i4x8_i8x8` and needs no widening;
+///   * **gfx1031 and later** -- widen the nibbles to bytes (a few shifts and ORs) and issue two
+///     `v_dot4_i32_i8`, i.e. two instructions for eight products instead of eight.
+///
+/// The two are asserted equal on the host, and the dot path is *executed* there by faking the
+/// builtin (`tests/packed_int_check.cpp`), because a guard that is only ever compiled on a machine
+/// nobody has is not tested at all. Which path wins on the 6700 XT is a cycle count nobody here has
+/// taken: the widening costs roughly the arithmetic the dot saves, which is exactly why it is
+/// measured rather than assumed -- see `docs/navi22.md`.
+ROCMLITE_PI_DEVICE int pi_dot_i4x8_i8x8_best(unsigned w, unsigned a_lo, unsigned a_hi, int acc)
+{
+#if ROCMLITE_PI_HAS_DOT4_BUILTIN
+    unsigned lo;
+    unsigned hi;
+    pi_unpack_i4x8_to_bytes(w, &lo, &hi);
+    return pi_dot_i8x4_best(lo, a_lo, pi_dot_i8x4_best(hi, a_hi, acc));
+#else
+    return pi_dot_i4x8_i8x8(w, a_lo, a_hi, acc);
 #endif
 }
 

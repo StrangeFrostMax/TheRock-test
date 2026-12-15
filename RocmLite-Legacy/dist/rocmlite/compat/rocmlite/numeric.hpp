@@ -24,6 +24,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "portable.hpp"
+
 namespace rocmlite {
 
 // --------------------------------------------------------------------------- fp8 e4m3
