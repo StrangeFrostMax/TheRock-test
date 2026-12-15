@@ -77,6 +77,39 @@ ALLOWED_BUILTINS = {
 }
 
 
+CONV_KERNELS = ("rllConvKernel", "rllConvKernelF16", "rllConvDgradKernel", "rllConvWgradKernel")
+
+
+def conv_tile_divergence_problems(conv_text: str) -> list:
+    """Reasons a convolution kernel could disagree with the launcher's plan.
+
+    This is the rule behind the bug that shipped: each kernel called
+    `rllConvPickTile(32, g, 2)` itself, so the launcher's grid was sized for whatever tile *it*
+    picked and the kernel walked its own. Both were plausible; the answers were wrong; no test could
+    see it. The rule is mechanical, so it is written as a function and then *mutated* in
+    `test_the_rule_catches_the_bug_that_shipped` to show it fires.
+    """
+    conv = strip_comments(conv_text)
+    problems = []
+    for kernel in CONV_KERNELS:
+        signature = re.search(rf"void {kernel}\(([^)]*)\)", conv)
+        if signature is None:
+            problems.append(f"{kernel} is missing")
+            continue
+        args = signature.group(1)
+        if "ConvTile" not in args:
+            problems.append(f"{kernel} does not take the tile from the launcher")
+        if "ConvGemmShape" not in args:
+            problems.append(f"{kernel} does not take the shape from the launcher")
+        body = extract_function(conv, kernel)
+        if "rllConvPickTile" in body:
+            problems.append(f"{kernel} recomputes the tile instead of using the plan's")
+        for offset in ("blockIdx.y * t.bm", "blockIdx.x * t.bn"):
+            if offset not in body:
+                problems.append(f"{kernel} does not derive its base from the plan ({offset})")
+    return problems
+
+
 class BuiltinTests(unittest.TestCase):
     def test_only_known_amdgpu_builtins_are_used(self):
         sources = [KERNEL, DISPATCH, *sorted(COMPAT.glob("*.hpp"))]
@@ -337,7 +370,7 @@ class ConvLaunchTests(unittest.TestCase):
             self.assertIn("ConvTile", signature.group(1),
                           f"{kernel} must take the tile from the launcher")
             self.assertIn("ConvGemmShape", signature.group(1))
-            body = extract_function(self.conv, f"void {kernel}(")
+            body = extract_function(self.conv, kernel)
             self.assertNotIn("rllConvPickTile", body,
                              f"{kernel} recomputes the tile instead of using the plan")
 
@@ -368,6 +401,72 @@ class ConvLaunchTests(unittest.TestCase):
         self.assertIn("rllConvWaveFromArch", self.cpp)
         # The kernels must not hard-code a wave size either.
         self.assertNotIn("rllConvPickTile(32", self.conv)
+
+    def test_the_block_size_the_plan_launches_is_the_one_the_kernels_declare(self):
+        """`__launch_bounds__(N)` and `plan->block` are two statements of one number.
+
+        A plan that launches 256 threads into a kernel written for 512 does not fail; it runs with
+        half the threads the staging loops assume, which shows up as unwritten output rather than as
+        an error. Pin both to the same value here.
+        """
+        conv = (COMPAT / "conv.hpp").read_text()
+        bounds = set(re.findall(r"__launch_bounds__\((\d+)\)", conv))
+        self.assertEqual(bounds, {"256"}, f"the kernels declare uneven launch bounds: {bounds}")
+        self.assertIn("plan->block  = 256", conv,
+                      "the plan launches a block size the kernels do not declare")
+
+    def test_the_extractor_cannot_silently_return_nothing(self):
+        """A helper that returns "" turns every `assertNotIn` on it into a pass.
+
+        That is what happened here: `extract_function(conv, f"void {kernel}(")` searched for
+        `void rllConvKernel((` and returned the empty string, so the "does not recompute the tile"
+        assertion could never fail. The rule below is only worth its keep if the body it inspects
+        is real.
+        """
+        conv = strip_comments((COMPAT / "conv.hpp").read_text())
+        for kernel in CONV_KERNELS:
+            body = extract_function(conv, kernel)
+            self.assertGreater(len(body), 200, f"{kernel} body came back empty")
+            self.assertIn("__syncthreads()", body, f"{kernel} body does not look like a kernel")
+
+    def test_no_kernel_can_disagree_with_the_plan(self):
+        problems = conv_tile_divergence_problems((COMPAT / "conv.hpp").read_text())
+        self.assertEqual(problems, [], "a kernel can walk a tile the launcher did not size for")
+
+    def test_the_rule_catches_the_bug_that_shipped(self):
+        """Mutation: three ways to reintroduce the divergence, each must be reported.
+
+        1. the original defect -- a kernel picking its own tile;
+        2. a kernel whose base offsets no longer come from the plan's tile;
+        3. a kernel that takes neither the tile nor the shape.
+        The real header never changes; the mutations live in strings.
+        """
+        original = (COMPAT / "conv.hpp").read_text()
+        self.assertEqual(conv_tile_divergence_problems(original), [], "the mutations below assume a "
+                                                                     "clean starting point")
+
+        recompute = original.replace(
+            "    extern __shared__ float lds[];\n",
+            "    extern __shared__ float lds[];\n"
+            "    const ConvTile t2 = rllConvPickTile(32, g, 2);\n    (void)t2;\n",
+            1,
+        )
+        self.assertNotEqual(recompute, original, "the mutation anchor moved")
+        self.assertTrue(conv_tile_divergence_problems(recompute), "a kernel picking its own tile "
+                                                                  "must be reported")
+
+        hardcoded = original.replace("const int mBase = blockIdx.y * t.bm;",
+                                     "const int mBase = blockIdx.y * 128;", 1)
+        self.assertNotEqual(hardcoded, original, "the mutation anchor moved")
+        self.assertTrue(conv_tile_divergence_problems(hardcoded), "a hard-coded tile extent must "
+                                                                 "be reported")
+
+        untaken = original.replace("Conv2dParams params, ConvGemmShape g,\n"
+                                   "                                                     ConvTile t, int has_bias",
+                                   "Conv2dParams params, int has_bias", 1)
+        if untaken != original:  # the fwd signature spans lines; skip if the layout changed
+            self.assertTrue(conv_tile_divergence_problems(untaken),
+                            "a kernel that takes no tile must be reported")
 
     def test_a_gate_runner_actually_calls_it(self):
         """A launch path with no caller is still a claim. Gate 2 is the caller."""

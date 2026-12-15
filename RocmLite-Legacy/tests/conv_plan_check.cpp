@@ -188,6 +188,158 @@ void test_wave_table() {
     check(rocmlite::rllConvWaveFromArch(nullptr) == 0, "a null arch name is unknown, not wave32");
 }
 
+
+//: Element-granularity coverage: every output element is written *exactly once* by the plan's grid.
+//:
+//: The per-axis tests above check the block counts; this walks the decomposition the kernel
+//: actually uses -- `blockIdx.y * t.bm` for rows, `blockIdx.x * t.bn` for columns, `blockIdx.z` for
+//: the group -- and counts writes per output element. A miss is an unwritten value (garbage in the
+//: tensor); a double write is a race the tests cannot see any other way. It fails the moment a grid
+//: is sized for one tile while the kernel walks another, which is exactly the divergence the plan
+//: exists to prevent.
+void test_the_grid_partitions_the_output() {
+    struct Shape {
+        Conv2dParams p;
+        const char*  label;
+    };
+    // Deliberately awkward: 6160 pixels is not a multiple of either M tile (64 or 128), 100 output
+    // channels is not a multiple of the 64-wide N tile, and 48*3*3 filter elements are not a
+    // multiple of 64. Shapes that divide evenly would let a truncating grid pass by luck -- which
+    // is exactly what `tests/test_plan_mutation.py` proves these values are for.
+    Conv2dParams a;
+    a.n = 2; a.c = 48; a.h = 55; a.w = 56; a.k = 100; a.r = 3; a.s = 3;
+    a.pad_h = a.pad_w = 1;
+    Conv2dParams b = a;  // an awkward shape: nothing divides evenly
+    b.n = 1; b.c = 12; b.h = 7; b.w = 5; b.k = 5; b.r = 3; b.s = 5; b.pad_h = 1; b.pad_w = 2;
+    b.groups = 1;
+    Conv2dParams c = a;  // groups, so gridZ does real work
+    c.groups = 2; c.c = 32; c.k = 16;
+    const Shape shapes[] = {{a, "64x64 3x3, wave32"}, {b, "12 -> 5 channels, 3x5 filter"},
+                            {c, "groups = 2"}};
+
+    for (const Shape& sh : shapes) {
+        const Conv2dParams& p = sh.p;
+        ConvGemmShape g;
+        rocmlite::rllConvShape(p, &g);
+
+        for (int wave : {32, 64}) {
+            // ---- forward: out[b][ko][pi][qi], counted through the plan's grid.
+            {
+                ConvLaunchPlan plan;
+                // A refusal is not a pass: this test is about a plan that launches.
+                check(rocmlite::rllConvPlanPass(p, wave, rocmlite::RLL_CONV_LDS_PER_CU,
+                                                ConvPass::fwd, &plan),
+                      (std::string(sh.label) + ": fwd wave" + std::to_string(wave)
+                       + " has a launchable plan").c_str());
+                if (plan.gridY == 0)
+                    continue;
+                std::vector<int> hits(size_t(p.n) * p.k * g.p * g.q, 0);
+                for (unsigned gz = 0; gz < plan.gridZ; ++gz)
+                    for (unsigned gy = 0; gy < plan.gridY; ++gy)
+                        for (unsigned gx = 0; gx < plan.gridX; ++gx) {
+                            const int mBase = int(gy) * plan.t.bm;
+                            const int nBase = int(gx) * plan.t.bn;
+                            for (int mi = mBase; mi < mBase + plan.t.bm && mi < g.m; ++mi) {
+                                int b, pi, qi;
+                                rocmlite::rllConvPixelOf(mi, g.p, g.q, &b, &pi, &qi);
+                                for (int n = nBase; n < nBase + plan.t.bn; ++n) {
+                                    if (n >= g.k_per_group) continue;
+                                    ++hits[rocmlite::rllConvOutIndex(
+                                        p, g, b, int(gz) * g.k_per_group + n, pi, qi)];
+                                }
+                            }
+                        }
+                int misses = 0, doubles = 0;
+                for (int h : hits) {
+                    if (h == 0) ++misses;
+                    if (h > 1) ++doubles;
+                }
+                check(misses == 0,
+                      (std::string(sh.label) + ": fwd wave" + std::to_string(wave)
+                       + " writes every output element").c_str(), double(misses));
+                check(doubles == 0,
+                      (std::string(sh.label) + ": fwd wave" + std::to_string(wave)
+                       + " writes none of them twice").c_str(), double(doubles));
+            }
+
+            // ---- dgrad: dx[b][c][ih][iw].
+            {
+                ConvLaunchPlan plan;
+                check(rocmlite::rllConvPlanPass(p, wave, rocmlite::RLL_CONV_LDS_PER_CU,
+                                                ConvPass::dgrad, &plan),
+                      (std::string(sh.label) + ": dgrad wave" + std::to_string(wave)
+                       + " has a launchable plan").c_str());
+                if (plan.gridY == 0)
+                    continue;
+                std::vector<int> hits(size_t(p.n) * p.c * p.h * p.w, 0);
+                const int pixels = p.n * p.h * p.w;
+                for (unsigned gz = 0; gz < plan.gridZ; ++gz)
+                    for (unsigned gy = 0; gy < plan.gridY; ++gy)
+                        for (unsigned gx = 0; gx < plan.gridX; ++gx) {
+                            const int mBase = int(gy) * plan.t.bm;
+                            const int cBase = int(gx) * plan.t.bn;
+                            for (int mi = mBase; mi < mBase + plan.t.bm && mi < pixels; ++mi) {
+                                for (int ch = cBase; ch < cBase + plan.t.bn; ++ch) {
+                                    if (ch >= g.c_per_group) continue;
+                                    ++hits[size_t(mi) * p.c + (int(gz) * g.c_per_group + ch)];
+                                }
+                            }
+                        }
+                int misses = 0, doubles = 0;
+                for (int h : hits) {
+                    if (h == 0) ++misses;
+                    if (h > 1) ++doubles;
+                }
+                check(misses == 0,
+                      (std::string(sh.label) + ": dgrad wave" + std::to_string(wave)
+                       + " writes every input element").c_str(), double(misses));
+                check(doubles == 0,
+                      (std::string(sh.label) + ": dgrad wave" + std::to_string(wave)
+                       + " writes none of them twice").c_str(), double(doubles));
+            }
+
+            // ---- wgrad: dw[ko][ci][ri][si] over the whole filter.
+            {
+                ConvLaunchPlan plan;
+                check(rocmlite::rllConvPlanPass(p, wave, rocmlite::RLL_CONV_LDS_PER_CU,
+                                                ConvPass::wgrad, &plan),
+                      (std::string(sh.label) + ": wgrad wave" + std::to_string(wave)
+                       + " has a launchable plan").c_str());
+                if (plan.gridX == 0 || plan.gridY == 0)
+                    continue;
+                const int nWidth = g.c_per_group * p.r * p.s;
+                std::vector<int> hits(size_t(p.k) * (p.c / p.groups) * p.r * p.s, 0);
+                for (unsigned gz = 0; gz < plan.gridZ; ++gz)
+                    for (unsigned gy = 0; gy < plan.gridY; ++gy)
+                        for (unsigned gx = 0; gx < plan.gridX; ++gx) {
+                            const int kBase = int(gy) * plan.t.bm;
+                            const int nBase = int(gx) * plan.t.bn;
+                            for (int ko = kBase; ko < kBase + plan.t.bm; ++ko) {
+                                if (ko >= g.k_per_group) continue;
+                                for (int ni = nBase; ni < nBase + plan.t.bn; ++ni) {
+                                    if (ni >= nWidth) continue;
+                                    int ci, ri, si;
+                                    rocmlite::rllConvReduction(p, ni, &ci, &ri, &si);
+                                    ++hits[rocmlite::rllConvFilterIndex(
+                                        p, g.c_per_group, int(gz) * g.k_per_group + ko, ci, ri, si)];
+                                }
+                            }
+                        }
+                int misses = 0, doubles = 0;
+                for (int h : hits) {
+                    if (h == 0) ++misses;
+                    if (h > 1) ++doubles;
+                }
+                check(misses == 0,
+                      (std::string(sh.label) + ": wgrad wave" + std::to_string(wave)
+                       + " writes every filter element").c_str(), double(misses));
+                check(doubles == 0,
+                      (std::string(sh.label) + ": wgrad wave" + std::to_string(wave)
+                       + " writes none of them twice").c_str(), double(doubles));
+            }
+        }
+    }
+}
 }  // namespace
 
 int main() {
@@ -196,6 +348,7 @@ int main() {
     test_backward_plans();
     test_refusals();
     test_wave_table();
+    test_the_grid_partitions_the_output();
     std::printf("%s: %d checks, %d failures\n", failures ? "FAILED" : "PASSED", checks, failures);
     return failures ? 1 : 0;
 }
