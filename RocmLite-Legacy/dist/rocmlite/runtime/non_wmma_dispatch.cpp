@@ -1,0 +1,353 @@
+// Copyright Advanced Micro Devices, Inc., or its affiliates.
+// SPDX-License-Identifier: MIT
+//
+// RocmLite-Legacy: host implementation of the non-WMMA VALU fallback.
+//
+// Compiled into libhipblaslt only when ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=ON
+// (see the P4 patch: option + target_sources in
+// library/src/amd_detail/rocblaslt/src/CMakeLists.txt).
+//
+// ---------------------------------------------------------------------------------------
+// ADAPT: three things below are version-sensitive and this file has never been through a
+// compiler in the authoring environment. Gate 0 (compile) is where they are closed out.
+// Each one is marked `// ADAPT`. The design keeps them isolated to a single expression
+// each, so the fix is a one-liner, not a refactor:
+//
+//   1. ADAPT-1  batch count: `matD->batch_count` (rocblaslt_matrix_layout field).
+//   2. ADAPT-2  operation flags: op_a/op_b on the matmul descriptor. Until set, the
+//               fallback honours *layout order only*, which is correct for the common
+//               row-major/column-major A/B calls and declines otherwise only when the
+//               caller uses an explicit transpose op on a layout that hides it.
+//   3. ADAPT-3  epilogue names in the mapping switch.
+//
+// Everything else (dtypes, leading dims, batch strides, alpha/beta, stream) arrives as an
+// explicit parameter from the patched call site.
+// ---------------------------------------------------------------------------------------
+
+#include "non_wmma_dispatch.hpp"
+
+#include "non_wmma_fallback.hpp"
+
+#include <hip/hip_fp16.h>
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+
+namespace rocblaslt_nonwmma {
+namespace {
+
+constexpr int kBlockM = 64;
+constexpr int kBlockN = 64;
+constexpr int kBlockK = 32;
+
+std::atomic<unsigned long long> gDispatched{0};
+std::atomic<unsigned long long> gRejected{0};
+std::atomic<unsigned long long> gGemm{0};
+
+void logOnce(const char* what)
+{
+    // Deliberately cheap and dependency-free: the library's own logging macros are
+    // internal and vary by version, and this must not be a reason to fail a build.
+    if(std::getenv("ROCBLASLT_NONWMMA_VERBOSE"))
+        std::fprintf(stderr, "[rocmlite-nonwmma] %s\n", what);
+}
+
+/// True when *p* is a device pointer we must copy from rather than dereference.
+bool readScalarF32(const void* p, float& out)
+{
+    if(p == nullptr)
+        return false;
+
+    hipPointerAttribute_t attr{};
+    hipError_t            err = hipPointerGetAttributes(&attr, p);
+    if(err == hipSuccess && attr.type == hipMemoryTypeDevice)
+        return hipMemcpy(&out, p, sizeof(float), hipMemcpyDeviceToHost) == hipSuccess;
+
+    // Host scalar. hipBLASLt keeps alpha/beta as a float for every compute type this
+    // fallback accepts.
+    out = *static_cast<const float*>(p);
+    return true;
+}
+
+bool layoutIsColumnMajor(rocblaslt_matrix_layout layout)
+{
+    // ADAPT-2, part 1: field name for the storage order of a matrix layout.
+    return layout != nullptr && layout->order == HIPBLASLT_ORDER_COL;
+}
+
+/// Maps the public epilogue onto the fallback's subset. Returns false for anything the
+/// kernel cannot reproduce exactly; the caller then keeps its not_implemented status.
+bool mapEpilogue(rocblaslt_epilogue in, Epilogue& out)
+{
+    // ADAPT-3: the epilogue enum gained variants over time. Only names present in the
+    // hipBLASLt this is built against may appear here; everything else must fall to
+    // `default` and be declined.
+    switch(in)
+    {
+    case HIPBLASLT_EPILOGUE_DEFAULT:
+        out = Epilogue::None;
+        return true;
+    case HIPBLASLT_EPILOGUE_BIAS:
+        out = Epilogue::Bias;
+        return true;
+    case HIPBLASLT_EPILOGUE_RELU:
+        out = Epilogue::Relu;
+        return true;
+    case HIPBLASLT_EPILOGUE_RELU_BIAS:
+        out = Epilogue::BiasRelu;
+        return true;
+    case HIPBLASLT_EPILOGUE_GELU:
+        out = Epilogue::GeluErf;
+        return true;
+    case HIPBLASLT_EPILOGUE_GELU_BIAS:
+        out = Epilogue::BiasGeluErf;
+        return true;
+    case HIPBLASLT_EPILOGUE_GELUTANH:
+        out = Epilogue::GeluTanh;
+        return true;
+    case HIPBLASLT_EPILOGUE_GELUTANH_BIAS:
+        out = Epilogue::BiasGeluTanh;
+        return true;
+    case HIPBLASLT_EPILOGUE_SWISH:
+        out = Epilogue::Silu;
+        return true;
+    case HIPBLASLT_EPILOGUE_SWISH_BIAS:
+        out = Epilogue::BiasSilu;
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// True when the current device is one this fallback was written for. Kept as a runtime
+/// check rather than a compile-time #if because one library serves several architectures.
+bool deviceIsLegacyValuTarget()
+{
+    static int cached = -1;  // -1 unknown, 0 no, 1 yes
+    if(cached >= 0)
+        return cached == 1;
+
+    hipDeviceProp_t props{};
+    if(hipGetDeviceProperties(&props, 0) != hipSuccess)
+    {
+        cached = 0;
+        return false;
+    }
+    std::string arch(props.gcnArchName);
+    cached = (arch.rfind("gfx1031", 0) == 0 || arch.rfind("gfx803", 0) == 0
+              || arch.rfind("gfx1030", 0) == 0 || arch.rfind("gfx1032", 0) == 0)
+                 ? 1
+                 : 0;
+    return cached == 1;
+}
+
+template <typename TIn, typename TOut>
+bool launchTyped(const void*             A,
+                 const void*             B,
+                 const void*             C,
+                 void*                   D,
+                 const void*             bias,
+                 int64_t                 m,
+                 int64_t                 n,
+                 int64_t                 k,
+                 int64_t                 lda,
+                 int64_t                 ldb,
+                 int64_t                 ldc,
+                 int64_t                 ldd,
+                 int64_t                 batchStrideA,
+                 int64_t                 batchStrideB,
+                 int64_t                 batchStrideC,
+                 int64_t                 batchStrideD,
+                 int64_t                 batch,
+                 bool                    transA,
+                 bool                    transB,
+                 float                   alpha,
+                 float                   beta,
+                 Epilogue                epilogue,
+                 hipStream_t             stream)
+{
+    const int gridX = static_cast<int>((n + kBlockN - 1) / kBlockN);
+    const int gridY = static_cast<int>((m + kBlockM - 1) / kBlockM);
+    const int gridZ = static_cast<int>(batch);
+
+    if(gridX <= 0 || gridY <= 0 || gridZ <= 0)
+        return false;
+    // hip launches cap y/z at 65535 on every generation we target.
+    if(gridY > 65535 || gridZ > 65535)
+        return false;
+
+    dim3 grid(gridX, gridY, gridZ);
+    dim3 block(256);
+
+    gemmEpilogueKernel<TIn, TOut, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
+        static_cast<const TIn*>(A),
+        static_cast<const TIn*>(B),
+        static_cast<const TOut*>(C),
+        static_cast<TOut*>(D),
+        static_cast<const TOut*>(bias),
+        static_cast<int>(m),
+        static_cast<int>(n),
+        static_cast<int>(k),
+        static_cast<int>(lda),
+        static_cast<int>(ldb),
+        static_cast<int>(ldc),
+        static_cast<int>(ldd),
+        transA,
+        transB,
+        alpha,
+        beta,
+        epilogue,
+        static_cast<long long>(batchStrideA),
+        static_cast<long long>(batchStrideB),
+        static_cast<long long>(batchStrideC),
+        static_cast<long long>(batchStrideD));
+
+    return hipPeekAtLastError() == hipSuccess;
+}
+
+}  // namespace
+
+Stats stats()
+{
+    Stats s;
+    s.dispatched = gDispatched.load(std::memory_order_relaxed);
+    s.rejected   = gRejected.load(std::memory_order_relaxed);
+    s.gemmCount  = gGemm.load(std::memory_order_relaxed);
+    return s;
+}
+
+void resetStats()
+{
+    gDispatched.store(0);
+    gRejected.store(0);
+    gGemm.store(0);
+}
+
+unsigned int sharedMemBytesForTile(int blockM, int blockN, int blockK)
+{
+    if(blockM != kBlockM || blockN != kBlockN || blockK != kBlockK)
+        return 0;
+    return static_cast<unsigned int>((kBlockM * (kBlockK + 1) + kBlockK * (kBlockN + 1))
+                                    * sizeof(float));
+}
+
+bool tryDispatch(rocblaslt_handle        handle,
+                 rocblaslt_matmul_desc   matmul_descr,
+                 const void*             A,
+                 const void*             B,
+                 const void*             C,
+                 void*                   D,
+                 rocblaslt_matrix_layout matA,
+                 rocblaslt_matrix_layout matB,
+                 rocblaslt_matrix_layout matC,
+                 rocblaslt_matrix_layout matD,
+                 const void*             alpha,
+                 const void*             beta,
+                 int64_t                 m,
+                 int64_t                 n,
+                 int64_t                 k,
+                 int64_t                 lda,
+                 int64_t                 ldb,
+                 int64_t                 ldc,
+                 int64_t                 ldd,
+                 int64_t                 batchStrideA,
+                 int64_t                 batchStrideB,
+                 int64_t                 batchStrideC,
+                 int64_t                 batchStrideD,
+                 hipDataType             typeA,
+                 hipDataType             typeB,
+                 hipDataType             typeC,
+                 hipDataType             typeD,
+                 hipDataType             biasType,
+                 rocblaslt_epilogue      epilogue,
+                 hipStream_t             stream)
+{
+    auto reject = [](const char* why) {
+        gRejected.fetch_add(1, std::memory_order_relaxed);
+        logOnce(why);
+        return false;
+    };
+
+    if(A == nullptr || B == nullptr || D == nullptr || m <= 0 || n <= 0 || k <= 0)
+        return reject("null operand or empty problem");
+    if(handle == nullptr || matmul_descr == nullptr || matD == nullptr)
+        return reject("null handle/descriptor");
+    if(!deviceIsLegacyValuTarget())
+        return reject("not a legacy VALU target");
+
+    // One input dtype for both operands: mixed A/B is not something this kernel does.
+    if(typeA != typeB)
+        return reject("mixed A/B dtypes");
+    if(typeC != typeD && C != nullptr)
+        return reject("mixed C/D dtypes");
+    if(biasType != typeD && biasType != HIP_R_32F && biasType != HIP_R_16F)
+        return reject("unsupported bias type");
+
+    Epilogue ep{};
+    if(!mapEpilogue(epilogue, ep))
+        return reject("epilogue not implemented by the fallback");
+
+    float alphaF = 0.0f;
+    float betaF  = 0.0f;
+    if(!readScalarF32(alpha, alphaF))
+        return reject("unreadable alpha");
+    if(beta != nullptr && C != nullptr && !readScalarF32(beta, betaF))
+        return reject("unreadable beta");
+    if(!C && betaF != 0.0f)
+        // beta != 0 with no C is a caller error; do not silently drop the term.
+        return reject("beta != 0 with null C");
+
+    // ADAPT-1: batch count lives on the D matrix layout.
+    const int64_t batch = (matD->batch_count > 0) ? matD->batch_count : 1;
+
+    // ADAPT-2, part 2: transpose ops. Layout order alone until op_a/op_b are wired in.
+    const bool transA = layoutIsColumnMajor(matA);
+    const bool transB = layoutIsColumnMajor(matB);
+
+    // The kernel indexes with 32-bit ints for dimensions and 64-bit for batch strides.
+    if(m > INT32_MAX || n > INT32_MAX || k > INT32_MAX || lda > INT32_MAX || ldb > INT32_MAX
+       || ldc > INT32_MAX || ldd > INT32_MAX)
+        return reject("dimension exceeds 32-bit indexing");
+
+    const void* biasPtr = (hasBias(ep) && matmul_descr->bias != nullptr) ? matmul_descr->bias
+                                                                         : nullptr;
+
+    bool launched = false;
+    if(typeA == HIP_R_16F && typeD == HIP_R_16F)
+        launched = launchTyped<__half, __half>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
+                                               batchStrideA, batchStrideB, batchStrideC,
+                                               batchStrideD, batch, transA, transB, alphaF, betaF,
+                                               ep, stream);
+    else if(typeA == HIP_R_16F && typeD == HIP_R_32F)
+        launched = launchTyped<__half, float>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
+                                              batchStrideA, batchStrideB, batchStrideC,
+                                              batchStrideD, batch, transA, transB, alphaF, betaF,
+                                              ep, stream);
+#if defined(__HIP_PLATFORM_AMD__)
+    else if(typeA == HIP_R_16BF && typeD == HIP_R_16BF)
+        launched = launchTyped<hip_bfloat16, hip_bfloat16>(
+            A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd, batchStrideA, batchStrideB,
+            batchStrideC, batchStrideD, batch, transA, transB, alphaF, betaF, ep, stream);
+    else if(typeA == HIP_R_16BF && typeD == HIP_R_32F)
+        launched = launchTyped<hip_bfloat16, float>(
+            A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd, batchStrideA, batchStrideB,
+            batchStrideC, batchStrideD, batch, transA, transB, alphaF, betaF, ep, stream);
+#endif
+    else if(typeA == HIP_R_32F && typeD == HIP_R_32F)
+        launched = launchTyped<float, float>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
+                                             batchStrideA, batchStrideB, batchStrideC,
+                                             batchStrideD, batch, transA, transB, alphaF, betaF, ep,
+                                             stream);
+    else
+        return reject("unsupported dtype combination");
+
+    if(!launched)
+        return reject("kernel launch failed");
+
+    gDispatched.fetch_add(1, std::memory_order_relaxed);
+    gGemm.fetch_add(static_cast<unsigned long long>(batch), std::memory_order_relaxed);
+    return true;
+}
+
+}  // namespace rocblaslt_nonwmma

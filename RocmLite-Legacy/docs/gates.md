@@ -89,6 +89,16 @@ Last run of that sequence, at the pinned commit: all anchors PENDING (applicable
 APPLIED and idempotent on a second run; 64 logic documents generated (20 gfx1031, 20
 gfx906, 16 gfx900, 8 gfx803), 0 schema failures; the patched Python passes `py_compile`.
 
+## The bundle gate
+
+`dist/build_rocmlite.sh <new-dir>` is a different kind of evidence: it proves the *artifact*,
+not the tooling, reconstructs the code base. It copies the pristine payload, applies
+`rocmlite.patch`, and then verifies every file against `MANIFEST.final.sha256`. `tests/
+test_dist.py` runs that script into a scratch directory and additionally asserts that
+`gfx1031` is registered, the three runtime files exist, the 64 logic documents sit under
+`Logic/asm_full/<schedule>/<N>CU/Equality/`, the metadata records `compiled: false`, and a
+second invocation refuses to overwrite. What it does not prove: that the result compiles.
+
 ## What none of this proves
 
 - That `rocisa` accepts any gfx10.3 instruction the generator emits (`P2` is opt-in for
