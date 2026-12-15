@@ -432,6 +432,27 @@ int main() { return 0; }
         polaris = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
         self.assertIn("navi22.md", polaris)
 
+    def test_the_readme_row_does_not_contradict_the_page(self) -> None:
+        """The README summarises this page, so its summary has to be true of it.
+
+        This is a defect that had already happened: the row went on saying the page listed
+        "a wave32 matvec" as deliberately absent after the file was written and checked, and a
+        reader quoting the README (there was one) drew exactly the wrong conclusion about the
+        repository. Rather than ban a phrase, every item the row calls "deliberately not" must be
+        something the page's own "What is not" section actually says.
+        """
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        rows = [l for l in readme.splitlines() if l.startswith("| `docs/navi22.md`")]
+        self.assertEqual(len(rows), 1, "README.md must have exactly one row for docs/navi22.md")
+        found = re.search(r"deliberately not \(([^)]+)\)", rows[0])
+        self.assertIsNotNone(found, "the row must keep naming what this card deliberately lacks")
+        page = (ROOT / "docs" / "navi22.md").read_text(encoding="utf-8")
+        absence = page.split("## What is not", 1)[1].split("## What would make", 1)[0].lower()
+        for item in (i.strip().lower() for i in found.group(1).split(",")):
+            self.assertIn(item, absence,
+                          f"README.md says docs/navi22.md deliberately lacks {item!r}, but the "
+                          "page's 'What is not' section does not say that")
+
     def test_the_doc_names_every_primitive(self) -> None:
         doc = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
         for name in arch_caps.INT_PRIMITIVES:

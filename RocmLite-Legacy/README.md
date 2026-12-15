@@ -52,12 +52,12 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `data/rocblaslt-abi.json` + `tools/abi_contract.py` | The rocBLASLt descriptor ABI transcribed from the pin — field names, types, enum values, the call site's locals — with the sha256 of every file it was read from | `[repo-verified]` the test-side stub header is *generated* from it, a test fails if the two drift, and `--tree` re-extracts from a real checkout (11 tests) |
 | `compat/rocmlite/portable.hpp` | The three compiler builtins the headers use (`memcpy`, `popcount`, `expf`), mapped for MSVC | `[host-verified by construction]` a test fails if a header starts using a fourth one; the whole shim path is compiled and run with `-DROCMLITE_FORCE_PORTABLE_BUILTINS=1`, which is as close to MSVC as a Linux box gets — MSVC itself has not been run |
 | `docs/polaris-int.md` | The RX 580's page: what gfx803 really has, what each primitive costs per instruction, the int8/4-bit/ternary limits, and the five measurements that would change it | `[repo-verified]` the ledger it describes is generated from `tools/arch_caps.py`, and a test fails if the two disagree |
-| `docs/navi22.md` | The RX 6700 XT's page: the dot instructions it does have, the same primitives' cost there, what is implemented, and what is deliberately not (bf16, matrix cores, a wave32 matvec) | `[repo-verified]` a test fails if the page omits an instruction the ledger says gfx1031 has |
+| `docs/navi22.md` | The RX 6700 XT's page: the dot instructions it does have, the same primitives' cost there, what is implemented, and what is deliberately not (bf16, matrix cores, a two-row wave, Infinity Cache) | `[repo-verified]` a test fails if the page omits an instruction the ledger says gfx1031 has |
 | `docs/audit-6way.md` | Six-lens integrity audit of everything above, with findings, debate and fixes | `[repo-verified]` 15 findings, 6 fixed in code, 2 demoted claims, unrun work listed |
 | ROCR / clr "Phase 2" edits | **Not implemented** — deliberately; see `docs/spec-audit.md#phase-2` | `[not-implemented]` |
 
 `[repo-verified]` means the claim is checked by code in this repo that runs without ROCm
-(277 offline tests plus an end-to-end run against a real slice of the pinned commit).
+(278 offline tests plus an end-to-end run against a real slice of the pinned commit).
 `[host-verified]` means the code was compiled as plain C++ and *executed* on the host against an
 independently written reference — the strongest claim available without a GPU, and nothing more
 than that: it says the arithmetic is right, not that a device compiles it to the instruction you
@@ -75,7 +75,7 @@ whether a *GPU* can run the result, and that is a toolkit question rather than a
 | | RX 6700 XT (`gfx1031`, RDNA2) | RX 580 (`gfx803`, Polaris) |
 | --- | --- | --- |
 | **Linux + ROCm** | supported target; `hipcc --offload-arch=gfx1031` builds the kernels | not in any current ROCm — the community stack (Route A, pinned) or Route B |
-| **Linux, no ROCm** | the standalone library and all 277 offline tests work; there is no device to launch on | the same |
+| **Linux, no ROCm** | the standalone library and all 278 offline tests work; there is no device to launch on | the same |
 | **Windows + HIP SDK** | depends on the installed SDK's target list — check `hipInfo` before assuming (`docs/sdk.md` records the route, not a guarantee) | not supported by any Windows HIP SDK; Route A and Route B are Linux/host paths |
 | **Windows, no HIP SDK** | the standalone library compiles and every offline test runs | the same |
 
@@ -97,7 +97,7 @@ fail).
 #    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
 python3 -m pip install --user pyyaml
 
-# 1. Everything that runs without a GPU: 277 tests, including the C++ checks below.
+# 1. Everything that runs without a GPU: 278 tests, including the C++ checks below.
 python3 -m unittest discover -s tests -t tests
 
 # 2. The C++ suites, one by one, exactly as the test runner builds them.
