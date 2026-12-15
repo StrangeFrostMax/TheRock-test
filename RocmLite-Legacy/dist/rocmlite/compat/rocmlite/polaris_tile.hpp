@@ -32,6 +32,7 @@
 #include <cstdint>
 
 #include "polaris_gemv.hpp"
+#include "polaris_lds.hpp"
 
 namespace rocmlite {
 
@@ -77,6 +78,26 @@ ROCMLITE_PG_DEVICE void piGemmTileLaneI4_32(const piBlockI4_32* const* rows, con
     }
 }
 
+/// The tile with the activation row staged in LDS: one workgroup reads it once, every wave in the
+/// workgroup reads it from there. Same eight rows, same arithmetic -- `piStagedBlockDotQ4_0`
+/// instead of `piDotBlockQ4_0Q8_0` -- and `tests/polaris_lds_check.cpp` asserts the staged tile
+/// produces the same numbers as the global one.
+ROCMLITE_PG_DEVICE void piGemmTileLaneStagedQ4_0(const uint32_t* bytes, const float* scales,
+                                                int stride, int nblocks,
+                                                const piBlockQ4_0* const* rows, int lane,
+                                                float acc[PG_ROWS])
+{
+    for(int b = lane; b < nblocks; b += PG_WAVE)
+    {
+        const float da = scales[b];
+        for(int r = 0; r < PG_ROWS; ++r)
+        {
+            acc[r] += pgHalfToFloat(rows[r][b].d) * da
+                      * static_cast<float>(piStagedBlockDotQ4_0(bytes, b, stride, rows[r][b]));
+        }
+    }
+}
+
 /// One wave's tile: the lane partials and the reduction, eight times over. On the device every
 /// lane ends with all eight totals and lane 0 stores them; on the host the LDS tree is a
 /// pass-through, so the caller sums the lanes -- exactly as `piGemvRowQ4_0` documents.
@@ -101,6 +122,18 @@ ROCMLITE_PG_DEVICE void piGemmTileI4_32(const piBlockI4_32* const* rows, const p
     for(int r = 0; r < PG_ROWS; ++r)
         acc[r] = 0.0f;
     piGemmTileLaneI4_32(rows, act, nblocks, lane, acc);
+    for(int r = 0; r < PG_ROWS; ++r)
+        out[r] = piWaveReduceLds(acc[r], scratch ? scratch + r * PG_WAVE : nullptr, lane);
+}
+
+ROCMLITE_PG_DEVICE void piGemmTileStagedQ4_0(const uint32_t* bytes, const float* scales, int stride,
+                                             int nblocks, const piBlockQ4_0* const* rows, int lane,
+                                             float* scratch, float out[PG_ROWS])
+{
+    float acc[PG_ROWS];
+    for(int r = 0; r < PG_ROWS; ++r)
+        acc[r] = 0.0f;
+    piGemmTileLaneStagedQ4_0(bytes, scales, stride, nblocks, rows, lane, acc);
     for(int r = 0; r < PG_ROWS; ++r)
         out[r] = piWaveReduceLds(acc[r], scratch ? scratch + r * PG_WAVE : nullptr, lane);
 }

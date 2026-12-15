@@ -31,6 +31,8 @@ CASES = (
      "the gfx803 quantised matvec: fp16 scales, both weight layouts, the row, the SAD retrieval kernel"),
     ("polaris_tile_check.cpp", ["-I", str(ROOT / "compat" / "rocmlite")],
      "the gfx803 eight-row tile: against a double GEMM and against the matvec, both layouts"),
+    ("polaris_lds_check.cpp", ["-I", str(ROOT / "compat" / "rocmlite")],
+     "the reduction tree and the LDS bank arithmetic: both modelled on the host, both executed"),
     ("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"],
      "every attention variant against a double-precision reference"),
     ("conv_check.cpp", ["-DROCMLITE_CONV_HOST"],

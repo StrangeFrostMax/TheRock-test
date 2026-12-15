@@ -380,46 +380,105 @@ ROCMLITE_PG_DEVICE void piQuantiseRowQ8_0(const float* x, piBlockQ8_0* out, int 
 // is a workgroup-wide operation. On a kernel whose row is a few hundred instructions that is
 // affordable; on a short row it would not be. `scratch` must be at least PG_WAVE floats (or
 // unsigneds) *per wave in the workgroup*, and the caller passes the wave's own slice.
+//
+// What is verified, and what is not: the halving, its order, the lane predicate and the slot each
+// step touches are all executed on the host, lane by lane, through `piWaveReduceWave` -- the same
+// step function and the same offset table the device path uses. The one thing a host cannot model
+// is a *missing* barrier, because sequencing hides races; that is asserted from the source. The
+// barrier itself is one intrinsic whose contract is "every workitem in the block has reached this
+// point", and no host model can test the hardware for honouring it.
+
+//: The tree's offsets, largest first. One table, three users: the device loop, the host driver
+//: below, and the check that asserts the order. A magic 32 in the loop body would let the table
+//: and the code disagree while both looked right.
+constexpr int PG_REDUCE_STEPS           = 6;
+constexpr int PG_REDUCE_OFFSETS[PG_REDUCE_STEPS] = {32, 16, 8, 4, 2, 1};
+
+static_assert(PG_REDUCE_OFFSETS[0] == PG_WAVE / 2, "the tree starts at half the wave");
+static_assert(PG_REDUCE_OFFSETS[PG_REDUCE_STEPS - 1] == 1, "the tree ends at one lane");
+
+/// One halving of the tree, as every lane performs it: the lanes below `off` add the partner lane's
+/// partial. Split out of the driver so that the host can run the *same* step for all 64 lanes in
+/// order and get the wave's answer -- see `piWaveReduceWave` below.
+ROCMLITE_PG_DEVICE void piWaveReduceStepF(float* scratch, int lane, int off)
+{
+    if(lane < off)
+        scratch[lane] += scratch[lane + off];
+}
+
+ROCMLITE_PG_DEVICE void piWaveReduceStepU(unsigned* scratch, int lane, int off)
+{
+    if(lane < off)
+        scratch[lane] += scratch[lane + off];
+}
+
+/// The barrier, named. On the device it is `__syncthreads()`; on the host there is exactly one
+/// thread and sequencing *is* the barrier, so it compiles to nothing. That is the whole of the
+/// difference between the two builds -- every step, every offset and the final read are the same
+/// source, and the check below drives them.
+#if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
+#define ROCMLITE_PG_BARRIER() __syncthreads()
+#else
+#define ROCMLITE_PG_BARRIER() ((void)0)
+#endif
 
 ROCMLITE_PG_DEVICE float piWaveReduceLds(float acc, float* scratch, int lane)
 {
-#if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
+    if(scratch == nullptr)
+        return acc;                          // no LDS: the caller has the partial, not a wave
     scratch[lane] = acc;
-    for(int off = PG_WAVE / 2; off > 0; off >>= 1)
+    for(int k = 0; k < PG_REDUCE_STEPS; ++k)
     {
-        __syncthreads();                    // the previous step's writes are visible, then halve
-        if(lane < off)
-            scratch[lane] += scratch[lane + off];
+        ROCMLITE_PG_BARRIER();               // the previous halving's writes are visible
+        piWaveReduceStepF(scratch, lane, PG_REDUCE_OFFSETS[k]);
     }
-    __syncthreads();
+    ROCMLITE_PG_BARRIER();
     return scratch[0];
-#else
-    // The host has no wave and no LDS: the caller sums the lanes itself, and the check that does
-    // so says as much. Returning the partial rather than a made-up total keeps the host and the
-    // device from disagreeing about what a row means.
-    (void)scratch;
-    (void)lane;
-    return acc;
-#endif
 }
 
 ROCMLITE_PG_DEVICE unsigned piWaveReduceLdsU(unsigned acc, unsigned* scratch, int lane)
 {
-#if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
+    if(scratch == nullptr)
+        return acc;
     scratch[lane] = acc;
-    for(int off = PG_WAVE / 2; off > 0; off >>= 1)
+    for(int k = 0; k < PG_REDUCE_STEPS; ++k)
     {
-        __syncthreads();
-        if(lane < off)
-            scratch[lane] += scratch[lane + off];
+        ROCMLITE_PG_BARRIER();
+        piWaveReduceStepU(scratch, lane, PG_REDUCE_OFFSETS[k]);
     }
-    __syncthreads();
+    ROCMLITE_PG_BARRIER();
     return scratch[0];
-#else
-    (void)scratch;
-    (void)lane;
-    return acc;
-#endif
+}
+
+/// The same wave, on the host: all 64 lanes, every step, in the order the device runs them.
+///
+/// This is not a second implementation of the tree -- it calls the same `piWaveReduceStepF` over
+/// the same offset table. What it *does* differently is fan the lanes out in a loop instead of
+/// running them concurrently, which is a faithful model: the tree is barrier-synchronous, each
+/// step writes only lanes below `off` and reads only lanes at or above it, so no two lanes in a
+/// step ever touch the same slot and the sequential order is one of the legal interleavings. What
+/// it cannot model is a kernel that *omits* a barrier -- sequencing would hide the race -- so the
+/// barrier's presence is asserted from the source instead (`tests/test_polaris.py`).
+inline float piWaveReduceWave(const float* partials)
+{
+    float scratch[PG_WAVE];
+    for(int lane = 0; lane < PG_WAVE; ++lane)
+        scratch[lane] = partials[lane];
+    for(int k = 0; k < PG_REDUCE_STEPS; ++k)
+        for(int lane = 0; lane < PG_WAVE; ++lane)
+            piWaveReduceStepF(scratch, lane, PG_REDUCE_OFFSETS[k]);
+    return scratch[0];
+}
+
+inline unsigned piWaveReduceWaveU(const unsigned* partials)
+{
+    unsigned scratch[PG_WAVE];
+    for(int lane = 0; lane < PG_WAVE; ++lane)
+        scratch[lane] = partials[lane];
+    for(int k = 0; k < PG_REDUCE_STEPS; ++k)
+        for(int lane = 0; lane < PG_WAVE; ++lane)
+            piWaveReduceStepU(scratch, lane, PG_REDUCE_OFFSETS[k]);
+    return scratch[0];
 }
 
 /// Lane `lane`'s share of one output row: blocks `lane, lane+64, ...`, each contributing
