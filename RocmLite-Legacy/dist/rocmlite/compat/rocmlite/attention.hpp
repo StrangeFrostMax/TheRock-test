@@ -194,6 +194,11 @@ RLL_ATT_DEVICE const float* rllKvRow(const float* base, const AttentionParams& p
 }
 
 /// Row pointer for a quantised cache: same indexing rule as rllKvRow, scaled by the row size.
+///
+/// `base` is element 0 of the WHOLE cache, for every head -- both helpers add `kvh * kv_len`
+/// (or `kvh * num_blocks * block_size`) themselves. Handing a per-head pointer to
+/// rllAttentionRow counts the head twice and reads past the buffer. The kernel does this
+/// correctly; a host caller has to as well.
 RLL_ATT_DEVICE const std::uint8_t* rllKvRowBytes(const void* base, const AttentionParams& p,
                                                  int kvh, int j)
 {

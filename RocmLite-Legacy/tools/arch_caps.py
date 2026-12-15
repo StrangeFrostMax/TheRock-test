@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -268,6 +269,44 @@ TIERS: Dict[str, Dict[str, str]] = {
 }
 
 
+# --------------------------------------------------------------------------- identity
+
+def normalise_arch(name: str) -> Optional[str]:
+    """`hipDeviceProp_t::gcnArchName` with the feature suffix stripped (`gfx90a:sramecc+:xnack-`).
+
+    The runtime appends features to the target name, so a table keyed on the bare name misses
+    every real device: `gfx90a:sramecc+:xnack-`, `gfx906:sramecc+:xnack-`, `gfx1031` (RDNA2
+    boards carry no suffix). Stripping is the documented rule, and the same rule the dispatcher
+    follows -- it prefix-matches, so it is already immune, but this tool was not.
+
+    Returns None for anything that is not a gfx target name, deliberately: a guess here would
+    pick the wrong ISA and the failure would be a faulted kernel, not an error message.
+    """
+    if not name:
+        return None
+    head = name.strip().lower().split(":", 1)[0]
+    # `gfx` + a digit + alphanumerics: gfx1031, gfx90a, gfx90c. The clang family names
+    # (`gfx9-generic`, `gfx10-3-generic`) are build targets, not devices, so they are not
+    # normalised into one; and a name that is not a target is never silently mapped.
+    if not re.fullmatch(r"gfx[0-9][0-9a-z]*", head):
+        return None
+    return head
+
+
+def lookup(gfx: str) -> Optional["Caps"]:
+    """Normalise, then look up. None means unmodelled -- never a fallback guess."""
+    key = normalise_arch(gfx)
+    return CAPS.get(key) if key else None
+
+
+def describe_unknown(gfx: str) -> Dict[str, str]:
+    return {
+        "verdict": "unknown target",
+        "how": f"{gfx!r} is not a modelled target; known: {', '.join(CAPS)}",
+        "known": ", ".join(CAPS),
+    }
+
+
 # --------------------------------------------------------------------------- strategy
 
 
@@ -279,9 +318,10 @@ def bytecode_strategy(src: str, dst: str) -> Dict[str, str]:
     same major.minor ISA, different stepping. Anything else is recompilation or a rewrite,
     and pretending otherwise produces kernels that fault or, worse, return wrong numbers.
     """
+    src, dst = normalise_arch(src) or src, normalise_arch(dst) or dst
     s, d = CAPS.get(src), CAPS.get(dst)
     if s is None or d is None:
-        return {"verdict": "unknown target", "how": ""}
+        return describe_unknown(src if s is None else dst)
     if src == dst:
         return {"verdict": "native", "how": "same target"}
     if s.gfx[:6] == d.gfx[:6]:
@@ -316,9 +356,9 @@ def int8_strategy(gfx: str) -> Dict[str, str]:
     and four multiplies per group of four products - which is slower than the fp32 path that
     does not need the conversion at all.
     """
-    c = CAPS.get(gfx)
+    c = lookup(gfx)
     if c is None:
-        return {"verdict": "unknown"}
+        return describe_unknown(gfx)
     if c.dot4_i8:
         return {
             "verdict": "native dot4",
@@ -333,9 +373,9 @@ def int8_strategy(gfx: str) -> Dict[str, str]:
 
 def matmul_strategy(gfx: str) -> Dict[str, str]:
     """What does a dense GEMM take on this target?"""
-    c = CAPS.get(gfx)
+    c = lookup(gfx)
     if c is None:
-        return {"verdict": "unknown"}
+        return describe_unknown(gfx)
     if c.mfma or c.wmma:
         return {"verdict": "native matrix cores", "how": "MFMA/WMMA kernels as shipped"}
     if c.dot2_f16 == "yes":
@@ -389,6 +429,7 @@ def _isa_tuple(gfx: str):
     Letter-suffixed names (gfx90a, gfx90c, gfx1031's cousins) do not encode a decimal
     stepping, so the third element is None and callers must not invent one.
     """
+    gfx = normalise_arch(gfx) or gfx
     digits = gfx.replace("gfx", "")
     if len(digits) < 3 or not digits[:2].isdigit():
         return (None, None, None)
@@ -402,6 +443,10 @@ def _isa_tuple(gfx: str):
 
 
 def report(gfx: str) -> str:
+    key = normalise_arch(gfx)
+    if key not in CAPS:
+        raise KeyError(f"{gfx!r} is not modelled; known: {', '.join(CAPS)}")
+    gfx = key
     c = CAPS[gfx]
     flags = [
         f"wave{c.wave}",
@@ -455,9 +500,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.target:
         print("error: --target, --list or --tiers required", file=sys.stderr)
         return 2
+    args.target = normalise_arch(args.target)
     if args.target not in CAPS:
         print(f"error: {args.target} not modelled; known: {', '.join(CAPS)}", file=sys.stderr)
         return 2
+    if args.from_target:
+        args.from_target = normalise_arch(args.from_target) or args.from_target
 
     if args.from_target:
         verdict = bytecode_strategy(args.from_target, args.target)

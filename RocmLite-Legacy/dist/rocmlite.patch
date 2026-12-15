@@ -21573,7 +21573,7 @@ diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_di
 new file mode 100644
 --- /dev/null
 +++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.cpp
-@@ -0,0 +1,643 @@
+@@ -0,0 +1,659 @@
 +// Copyright Advanced Micro Devices, Inc., or its affiliates.
 +// SPDX-License-Identifier: MIT
 +//
@@ -21664,8 +21664,20 @@ new file mode 100644
 +
 +    hipPointerAttribute_t attr{};
 +    PtrKind               kind = PtrKind::host;
-+    if(hipPointerGetAttributes(&attr, p) == hipSuccess && attr.type == hipMemoryTypeDevice)
++    if(hipPointerGetAttributes(&attr, p) != hipSuccess)
++    {
++        // A query HIP cannot answer sets the LAST ERROR and leaves it set, so the next
++        // `hipPeekAtLastError()` -- ours, at the launch check -- reports the stale failure and
++        // blames the kernel. Clear it here, where the failure actually happened. (This is the
++        // sticky-error fault from AMD-Ecosystem/moat, references/platform-limits.md, found
++        // there through `cudaLimitPrintfFifoSize` and `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE`;
++        // the mechanism is any unsupported query.)
++        (void)hipGetLastError();
++    }
++    else if(attr.type == hipMemoryTypeDevice)
++    {
 +        kind = PtrKind::device;
++    }
 +
 +    cache[slot] = Entry{p, kind};
 +    return kind;
@@ -21690,7 +21702,11 @@ new file mode 100644
 +{
 +    hipStreamCaptureStatus status = hipStreamCaptureStatusNone;
 +    if(hipStreamIsCapturing(stream, &status) != hipSuccess)
++    {
++        (void)hipGetLastError();  // same sticky-error rule as classifyPointer(): do not let a
++                                  // failed query impersonate a failed launch
 +        return CaptureState::unknown;
++    }
 +    if(status == hipStreamCaptureStatusNone)
 +        return CaptureState::none;
 +    if(status == hipStreamCaptureStatusActive)

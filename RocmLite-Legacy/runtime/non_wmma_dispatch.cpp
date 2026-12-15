@@ -88,8 +88,20 @@ PtrKind classifyPointer(const void* p)
 
     hipPointerAttribute_t attr{};
     PtrKind               kind = PtrKind::host;
-    if(hipPointerGetAttributes(&attr, p) == hipSuccess && attr.type == hipMemoryTypeDevice)
+    if(hipPointerGetAttributes(&attr, p) != hipSuccess)
+    {
+        // A query HIP cannot answer sets the LAST ERROR and leaves it set, so the next
+        // `hipPeekAtLastError()` -- ours, at the launch check -- reports the stale failure and
+        // blames the kernel. Clear it here, where the failure actually happened. (This is the
+        // sticky-error fault from AMD-Ecosystem/moat, references/platform-limits.md, found
+        // there through `cudaLimitPrintfFifoSize` and `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE`;
+        // the mechanism is any unsupported query.)
+        (void)hipGetLastError();
+    }
+    else if(attr.type == hipMemoryTypeDevice)
+    {
         kind = PtrKind::device;
+    }
 
     cache[slot] = Entry{p, kind};
     return kind;
@@ -114,7 +126,11 @@ CaptureState captureState(hipStream_t stream)
 {
     hipStreamCaptureStatus status = hipStreamCaptureStatusNone;
     if(hipStreamIsCapturing(stream, &status) != hipSuccess)
+    {
+        (void)hipGetLastError();  // same sticky-error rule as classifyPointer(): do not let a
+                                  // failed query impersonate a failed launch
         return CaptureState::unknown;
+    }
     if(status == hipStreamCaptureStatusNone)
         return CaptureState::none;
     if(status == hipStreamCaptureStatusActive)
