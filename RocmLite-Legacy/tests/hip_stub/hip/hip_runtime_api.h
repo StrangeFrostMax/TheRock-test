@@ -27,6 +27,7 @@
 #endif
 #define __forceinline__ inline
 #define __launch_bounds__(...)
+#define __align__(...)
 // `extern __shared__ float lds[]` becomes a plain `extern float lds[]`, which resolves to the
 // buffer defined below (emulation) or to nothing at all (parse-only mode, where nothing links).
 #define __shared__

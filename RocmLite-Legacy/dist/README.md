@@ -25,7 +25,7 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
   "payload_files": 8,
   "patch": {
     "path": "rocmlite.patch",
-    "bytes": 660097,
+    "bytes": 660980,
     "files": 80
   },
   "changes": [
@@ -488,7 +488,7 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_fallback.hpp",
       "kind": "added",
-      "added_lines": 706,
+      "added_lines": 718,
       "removed_lines": 0
     },
     {

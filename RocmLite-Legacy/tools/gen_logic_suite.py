@@ -15,8 +15,8 @@ The three things that make a solution plausible rather than arbitrary
   `arch_caps.CAPS` rather than from a per-arch if-chain, and written into the solution name
   so a logic file says what it is. `DOT2` = `v_dot2_f32_f16`, `PK` = packed fp16 with no dot,
   `FMA` = unpacked fp32, `DOT4`/`SDOT` = the int8 dot and its scalar equivalent.
-* **A tile the wave size supports**: gfx906 is wave64, so its profile is built around four
-  64-lane waves per workgroup; gfx1031 keeps the wave32 profile it has been checked with.
+* **A tile the wave size supports**: gfx1031 is wave32, so 256 threads is eight waves and the
+  thread grid is 16x16; gfx803 is wave64 with no dot to exploit and keeps the baseline shapes.
 * **A K step the rung divides**: a DOT2 tile cannot use an odd `DepthU` and a DOT4 tile needs
   a multiple of four, because the instruction consumes that many reduction steps at once. The
   generator raises rather than emitting a solution that would not assemble.
@@ -26,8 +26,8 @@ What this deliberately does not do
 It does not autotune, and it does not invent efficiency numbers. Every `ExactLogic`
 efficiency is 1.0 and every file is marked `bootstrap`. These libraries make hipBLASLt
 *answer* on a 6700 XT; they do not make it fast. Replace them with real
-`TensileBenchmarkLibraryClient` output before quoting a number. The gfx906 tiles are sized
-for a wave64 part with the dot instructions, which is a shape argument, not a measurement.
+`TensileBenchmarkLibraryClient` output before quoting a number. The gfx1031 tiles are sized
+for a wave32 part with the dot instructions, which is a shape argument, not a measurement.
 
 Unsigned int8 is not generated: this release's `DataTypeEnum` snapshot has no `u8` entry
 (`data/logic_schema_ref.json`), so `v_dot4_u32_u8` exists only in the runtime fallback, where
@@ -160,25 +160,28 @@ TILES_BASELINE = (
     (2, [16, 16, 1], [8, 8], 32, 1, 2),
 )
 
-#: Vega 20 (gfx906, wave64) -- the reference profile. Same 256 threads, distributed as four
-#: 64-lane waves rather than eight 32-lane waves, so the thread grid is 32x8 instead of 16x16
-#: and each lane owns a taller strip. The compute-bound tile is 128x128x32: 64 accumulators per
-#: lane, which is the largest register micro-tile that still leaves room for A and B fragments
-#: and addresses in a wave64 part's 256 VGPRs.
+#: Navi 22 (gfx1031, wave32) -- the profile for the card this edition is for. 256 threads is
+#: eight 32-lane waves, so the thread grid stays 16x16 and each lane owns a 4x4..8x8 strip. The
+#: difference from the baseline is the K step: 32 on both compute tiles, so a `v_dot2_f32_f16`
+#: group (2 reduction steps) and a `v_dot4_i32_i8` quad (4) always divide the tile, and the inner
+#: loop does not carry a half-group tail. The compute-bound tile is 128x128x32 -- 64 accumulators
+#: per lane, the largest micro-tile that still leaves room for A and B fragments.
 #:
-#: These numbers are a *shape* argument, not a tuning result. The generator's own docstring
-#: says so, and `docs/arch-ladder.md` repeats it: no TensileBenchmarkLibraryClient has run.
-TILES_VEGA20 = (
+#: These numbers are a *shape* argument, not a tuning result: no
+#: TensileBenchmarkLibraryClient has run, and `docs/arch-ladder.md` says so.
+TILES_NAVI22 = (
     (0, [16, 16, 1], [4, 4], 16, 1, 1),    # 64x64,  decode / low occupancy
-    (1, [32, 8, 1], [4, 8], 32, 1, 2),     # 128x64, balanced
-    (2, [32, 8, 1], [4, 16], 32, 1, 2),    # 128x128, compute-bound
+    (1, [16, 16, 1], [8, 4], 32, 1, 2),    # 128x64, balanced
+    (2, [16, 16, 1], [8, 8], 32, 1, 2),    # 128x128, compute-bound
 )
 
 #: Which profile an architecture gets. A target absent from this map gets the baseline rather
-#: than an error: a new arch must be able to produce a schema-valid document before anyone has
-#: had a chance to shape tiles for it.
+#: than an error, and not as a slight: `gfx900` and `gfx906` are modelled by these tools but
+#: nobody here owns one, so their documents keep the baseline shapes. The two cards this edition
+#: serves are `gfx1031` (above) and `gfx803` (baseline: a wave64 part with no dot to exploit, so
+#: DepthU 16 on the middle tile is a deliberate standing-still rather than an oversight).
 TILES_BY_ARCH = {
-    "gfx906": TILES_VEGA20,
+    "gfx1031": TILES_NAVI22,
 }
 
 #: Sizes worth an exact entry: the shapes a transformer hits. Everything else falls through

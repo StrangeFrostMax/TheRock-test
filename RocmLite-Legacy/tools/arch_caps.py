@@ -27,7 +27,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 # --------------------------------------------------------------------------- model
 
@@ -490,6 +490,124 @@ def matmul_strategy(gfx: str) -> Dict[str, str]:
     }
 
 
+#: Every primitive in `compat/rocmlite/packed_int.hpp`, with the instruction it becomes per
+#: target. The keys are the C++ function names, so a test catches a primitive that was added to
+#: the header and never recorded here -- which is the failure this table exists to prevent: code
+#: inheriting an instruction assumption the target does not have.
+#:
+#: `native` is `(instruction, products per instruction)` when the target really has that
+#: instruction, and `None` when the function is built from ordinary VALU ops, in which case
+#: `substitute` says which. `products` counts multiply-accumulates, so 32 for the binary dot and
+#: 4 for an int8 quad: the ratio between a `v_dot4` part and gfx803 is then one number, not prose.
+#: None of it is a throughput measurement -- nothing in this repository has been timed.
+INT_PRIMITIVES: Dict[str, Dict[str, object]] = {
+    "pi_wrap_add_i32": {
+        "native": ("v_add_u32", 0),
+        "note": "modular accumulation: the wrap the instructions have, and the reason nothing "
+                "here saturates",
+    },
+    "pi_popcount32": {
+        "native": ("v_bcnt_u32_b32", 0),
+        "note": "a count, not a product; the substrate of the binary dot",
+    },
+    "pi_xnor32": {
+        "native": ("v_xor_b32 + v_not_b32", 0),
+        "note": "bitwise agreement, with the sign of a +/-1 product folded out",
+    },
+    "pi_binary_dot32": {
+        "native": ("v_bcnt_u32_b32 after v_not/v_xor", 32),
+        "note": "32 binary products per instruction: the fastest dot gfx803 has, and no dot "
+                "instruction is involved",
+    },
+    "pi_and_popcount32": {
+        "native": ("v_and_b32 + v_bcnt_u32_b32", 32),
+        "note": "the 0/1 set-intersection form, which is a different function from the +/-1 one",
+    },
+    "pi_binary_dot_row": {
+        "native": ("v_bcnt_u32_b32 after v_not/v_xor", 32),
+        "note": "a row of the +/-1 dot",
+    },
+    "pi_unpack_i2x16": {
+        "native": ("v_bfe_i32", 0),
+        "note": "16 two-bit fields per dword, sign-extended",
+    },
+    "pi_dot_i2x16": {
+        "native": None,
+        "substitute": "16 x v_mad_i32_i24 after sign extension",
+        "note": "no hardware form on any target in this edition",
+    },
+    "pi_unpack_i4x8": {
+        "native": ("v_bfe_i32, or SDWA in place", 0),
+        "note": "8 four-bit fields per dword, sign-extended",
+    },
+    "pi_dot_i4x8": {
+        "cap": "int4_dot8",
+        "native": ("v_dot8_i32_i4", 8),
+        "substitute": "8 x v_mad_i32_i24 after sign extension",
+        "note": "the unpack-first route; the fused alternative is unmeasured",
+    },
+    "pi_dot_i8x4": {
+        "cap": "dot4_i8",
+        "native": ("v_dot4_i32_i8", 4),
+        "substitute": "4 x v_mul_i32_i24 + 3 v_add_u32",
+        "note": "exactly the function v_dot4_i32_i8 computes",
+    },
+    "pi_dot_i8x4_best": {
+        "cap": "dot4_i8",
+        "native": ("v_dot4_i32_i8", 4),
+        "substitute": "4 x v_mul_i32_i24 + 3 v_add_u32",
+        "note": "the same function behind the device guard; gfx803 never takes the instruction",
+    },
+    "pi_sad_u8x4": {
+        "families": ("GCN4", "GCN5", "GCN5.1"),
+        "native": ("v_sad_u8", 0),
+        "note": "a distance, not a product: four packed bytes per instruction on gfx8/gfx9",
+    },
+    "pi_sad_row": {
+        "families": ("GCN4", "GCN5", "GCN5.1"),
+        "native": ("v_sad_u8", 0),
+        "note": "a row of SADs; the retrieval-shaped primitive",
+    },
+}
+
+
+def _primitive_form(spec: Dict[str, object], c: Caps) -> Tuple[str, str, int]:
+    """(form, instruction, products per instruction) for one primitive on one target."""
+    available = True
+    cap = spec.get("cap")
+    if cap:
+        available = bool(getattr(c, str(cap), False))
+    families = spec.get("families")
+    if families:
+        available = available and c.family in families
+    if available and spec.get("native"):
+        instr, products = spec["native"]          # type: ignore[misc]
+        return "native", str(instr), int(products)
+    return "emulated", str(spec.get("substitute", "not modelled")), 0
+
+
+def int_engine(gfx: str) -> Dict[str, Dict[str, object]]:
+    """The integer primitives for *gfx*: which are instructions, which are VALU arithmetic.
+
+    This is the answer to "what does the 580 actually have", in the same shape the kernels are
+    written in. It is read from the capability model the kernels branch on, so a part that gains
+    or loses a capability changes both at once.
+    """
+    c = lookup(gfx)
+    if c is None:
+        return {}
+    out: Dict[str, Dict[str, object]] = {}
+    for name, spec in INT_PRIMITIVES.items():
+        form, instr, products = _primitive_form(spec, c)
+        out[name] = {
+            "form": form,
+            "instruction": instr,
+            "products_per_instruction": products,
+            "note": spec["note"],
+        }
+    return out
+
+
 def gguf_rung(gfx: str) -> str:
     """Which inner loop a quantised (GGUF) weight matrix gets on this target.
 
@@ -564,6 +682,18 @@ def _isa_tuple(gfx: str):
 # --------------------------------------------------------------------------- cli
 
 
+def _int_engine_line(gfx: str) -> str:
+    engine = int_engine(gfx)
+    if not engine:
+        return "not modelled"
+    return "; ".join(
+        f"{name.replace('pi_', '')}={'native ' if spec['form'] == 'native' else 'emulated '}"
+        f"{spec['instruction']}"
+        for name, spec in engine.items()
+        if name in ("pi_binary_dot32", "pi_dot_i8x4", "pi_dot_i4x8")
+    )
+
+
 def report(gfx: str) -> str:
     key = normalise_arch(gfx)
     if key not in CAPS:
@@ -591,6 +721,7 @@ def report(gfx: str) -> str:
         f"  capabilities : {', '.join(flags)}",
         f"  dense GEMM    : {matmul_strategy(gfx)['verdict']} - {matmul_strategy(gfx)['how']}",
         f"  convolution   : {conv_strategy(gfx)['how']}",
+        f"  integer engine: {_int_engine_line(gfx)}",
         f"  quantised GEMM: fused dequant at rung {gguf_rung(gfx)}"
         + (" (v_dot4_i32_i8 on int8 activations)" if gguf_rung(gfx) == "I8"
            else " (v_dot2_f32_f16 on fp16 pairs)" if gguf_rung(gfx) == "F16"

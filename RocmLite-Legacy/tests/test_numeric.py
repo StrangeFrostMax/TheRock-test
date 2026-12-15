@@ -26,6 +26,7 @@ CASES = (
     ("wmma_check.cpp", ["-DROCMLITE_WMMA_HOST_MODE"], "WMMA-over-VALU tile algorithm vs a reference GEMM"),
     ("kernel_model_check.cpp", ["-I", str(ROOT / "runtime")], "fp16 dot2 and int8/int4 dot models, with mutation checks"),
     ("gguf_gemm_check.cpp", ["-I", str(ROOT / "runtime")], "fused dequant GEMM: three rungs, each inside its own bound"),
+    ("packed_int_check.cpp", ["-I", str(ROOT / "runtime")], "the 580's integer engine: binary, 2-bit, 4-bit, int8, SAD"),
     ("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"],
      "every attention variant against a double-precision reference"),
     ("conv_check.cpp", ["-DROCMLITE_CONV_HOST"],

@@ -171,6 +171,18 @@ __device__ __forceinline__ hip_bfloat16 rllFromFloat<hip_bfloat16>(float v)
 #define RLL_HAVE_AMDGPU_FDOT2 0
 #endif
 
+// ... but `__has_builtin` only says this clang knows the builtin. It does not say the device image
+// can execute the instruction, and a fat binary built from this one source for several targets
+// resolves each image separately. gfx803, gfx900/gfx90c and RDNA1 have no `v_dot2_f32_f16`
+// (`FeatureVOP3PInsts` is `FeatureGFX9`, and RDNA1's dot support is unverified here), so the
+// instruction path is turned off for them explicitly. On the 580 that is the difference between a
+// kernel that runs the two-FMA body and one that cannot be assembled at all.
+#if defined(__gfx803__) || defined(__gfx900__) || defined(__gfx902__) || defined(__gfx90c__) \
+    || defined(__gfx1010__) || defined(__gfx1011__) || defined(__gfx1012__)
+#undef RLL_HAVE_AMDGPU_FDOT2
+#define RLL_HAVE_AMDGPU_FDOT2 0
+#endif
+
 __device__ __forceinline__ float rllFdot2(const __half2 a, const __half2 b, float acc)
 {
 #if RLL_HAVE_AMDGPU_FDOT2
