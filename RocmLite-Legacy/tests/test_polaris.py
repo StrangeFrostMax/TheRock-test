@@ -1,0 +1,207 @@
+"""The 580's integer engine: executed, gated correctly, and recorded in one place.
+
+Four things are checked here, and each one is a failure mode this edition has already had once:
+
+  * the primitives run and match their references (`tests/packed_int_check.cpp`, on the host);
+  * the ledger in `tools/arch_caps.py` names every primitive in the header, so a kernel cannot
+    acquire an instruction assumption nothing records;
+  * the device guards really exclude gfx803 from the dot instructions -- tested by faking the
+    builtin macro, so the check does not depend on having hipcc;
+  * two mutations of the shipped header fail the specific check that names what they broke.
+
+The eighth check is about prose: `docs/polaris-int.md` must list the primitives that exist.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+COMPAT = ROOT / "compat"
+RUNTIME = ROOT / "runtime"
+HEADER = COMPAT / "rocmlite" / "packed_int.hpp"
+SOURCE = HERE / "packed_int_check.cpp"
+STUB = HERE / "hip_stub"
+
+sys.path.insert(0, str(ROOT / "tools"))
+
+import arch_caps  # noqa: E402
+
+
+def compiler() -> str | None:
+    return shutil.which("g++") or shutil.which("c++")
+
+
+def _compile(binary: Path, includes: tuple, extra: tuple = (), source: Path = SOURCE,
+             optimize: str = "-O2") -> subprocess.CompletedProcess:
+    cmd = [compiler(), "-std=c++17", optimize, "-Wall", "-Wextra", "-Werror",
+           *extra, *[f"-I{i}" for i in includes], str(source), "-o", str(binary)]
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+class IntegerEngineTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not compiler():
+            raise unittest.SkipTest("no host C++ compiler (g++) available")
+
+    def _run(self, include: Path = COMPAT, extra: tuple = ()) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "check"
+            build = _compile(binary, (include, COMPAT, RUNTIME), extra)
+            self.assertEqual(build.returncode, 0, f"compile failed:\n{build.stderr}")
+            return subprocess.run([str(binary)], capture_output=True, text=True,
+                                  env={**os.environ, "ROCMLITE_CHECK_NAMES": "1"})
+
+    def test_every_primitive_matches_its_reference(self) -> None:
+        run = self._run()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("PASSED", run.stdout)
+        self.assertIn("0 failures", run.stdout)
+        names = [l[len("CHECK "):] for l in run.stdout.splitlines() if l.startswith("CHECK ")]
+        for needle in ("binary dot over +/-1 bits", "2-bit dot matches", "4-bit dot matches",
+                       "int8 quad dot matches", "SAD over four bytes"):
+            self.assertTrue(any(n.startswith(needle) for n in names), f"no check for {needle}")
+
+    def test_the_ledger_and_the_header_name_the_same_primitives(self) -> None:
+        """A primitive added to the header and not to the ledger is exactly the drift to catch."""
+        text = HEADER.read_text(encoding="utf-8")
+        declared = set()
+        for line in text.splitlines():
+            if "ROCMLITE_PI_DEVICE" in line and "(" in line:
+                name = line.split("ROCMLITE_PI_DEVICE", 1)[1].strip().split("(", 1)[0].split()[-1]
+                if name.startswith("pi_"):
+                    declared.add(name)
+        self.assertGreaterEqual(len(declared), 12, sorted(declared))
+        self.assertEqual(declared, set(arch_caps.INT_PRIMITIVES),
+                         "the header and arch_caps.INT_PRIMITIVES disagree")
+
+    def test_the_two_cards_get_different_engines(self) -> None:
+        polaris = arch_caps.int_engine("gfx803")
+        navi = arch_caps.int_engine("gfx1031")
+        # The 580 has no dot: the int8 quad and the int4 octet are VALU arithmetic there.
+        self.assertEqual(polaris["pi_dot_i8x4"]["form"], "emulated")
+        self.assertEqual(polaris["pi_dot_i8x4"]["products_per_instruction"], 0)
+        self.assertEqual(polaris["pi_dot_i4x8"]["form"], "emulated")
+        self.assertIn("v_mul_i32_i24", polaris["pi_dot_i8x4"]["instruction"])
+        # ... and the popcount dot, which is where it wins, is native on both.
+        for engine in (polaris, navi):
+            self.assertEqual(engine["pi_binary_dot32"]["form"], "native")
+            self.assertEqual(engine["pi_binary_dot32"]["products_per_instruction"], 32)
+            self.assertIn("v_bcnt_u32_b32", engine["pi_binary_dot32"]["instruction"])
+        # The 6700 XT has the instructions.
+        self.assertEqual(navi["pi_dot_i8x4"]["form"], "native")
+        self.assertEqual(navi["pi_dot_i8x4"]["products_per_instruction"], 4)
+        self.assertEqual(navi["pi_dot_i4x8"]["form"], "native")
+
+    def test_the_dot_guards_exclude_the_580(self) -> None:
+        """Fake the builtin macro and check what each arch decides -- no hipcc needed.
+
+        `__has_builtin` is a compiler-level fact: it is true for gfx803 too, which is why the
+        headers carry an arch test as well. Defining the intermediate macro directly makes the
+        second half of the guard observable on the host.
+        """
+        cases = (
+            # (header, macro to fake, guard to read, extra flags, expected value per arch)
+            (RUNTIME / "gguf_gemm.hpp", "RLL_GGUF_BUILTIN_FDOT2", "RLL_GGUF_HAVE_FDOT2",
+             (f"-I{STUB}",), {"": 1, "__gfx803__": 0, "__gfx900__": 0, "__gfx1031__": 1}),
+            (RUNTIME / "gguf_gemm.hpp", "RLL_GGUF_BUILTIN_SDOT4", "RLL_GGUF_HAVE_SDOT4",
+             (f"-I{STUB}",), {"": 1, "__gfx803__": 0, "__gfx900__": 0, "__gfx1031__": 1}),
+            (RUNTIME / "non_wmma_fallback.hpp", "RLL_HAVE_AMDGPU_FDOT2", "RLL_HAVE_AMDGPU_FDOT2",
+             ("-I" + str(STUB),),
+             {"": 1, "__gfx803__": 0, "__gfx900__": 0, "__gfx1031__": 1}),
+        )
+        for header, fake, guard, extra, expects in cases:
+            for arch, want in expects.items():
+                with self.subTest(header=header.name, hidden=arch or "unknown part"):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        src = Path(tmp) / "probe.cpp"
+                        # The instruction bodies cannot compile on the host, so the builtins they
+                        # call are stubbed out with function-like macros before the include: the
+                        # guard value is what is under test, not the body.
+                        src.write_text(
+                            "#define __builtin_amdgcn_fdot2(a, b, c, d) 0.0f\n"
+                            "#define __builtin_amdgcn_sdot4(a, b, c, d) 0\n"
+                            f'#include "{header.name}"\n'
+                            f"#if {guard} != {want}\n"
+                            f'#error "{guard} is not {want} for this target"\n'
+                            "#endif\nint main() { return 0; }\n",
+                            encoding="utf-8",
+                        )
+                        cmd = [compiler(), "-std=c++17", "-fsyntax-only", f"-D{fake}=1",
+                               *extra, f"-I{header.parent}", f"-I{COMPAT}", f"-I{RUNTIME}"]
+                        if arch:
+                            cmd.append(f"-D{arch}=1")
+                        cmd.append(str(src))
+                        run = subprocess.run(cmd, capture_output=True, text=True)
+                        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_the_int8_builtin_is_the_only_instruction_call(self) -> None:
+        text = HEADER.read_text(encoding="utf-8")
+        self.assertEqual(text.count("__builtin_amdgcn_sdot4("), 1,
+                         "the device instruction must have exactly one call site")
+        body = text[text.index("pi_dot_i8x4_best"):]
+        self.assertIn("__builtin_amdgcn_sdot4", body[:body.index("}")],
+                      "the call must be inside the guarded entry point")
+        self.assertNotIn("__builtin_amdgcn_fdot2", text,
+                         "gfx803 has no fp16 dot; nothing here may reach for one")
+
+    def test_mutations_of_the_header_are_caught(self) -> None:
+        mutations = (
+            # (needle, replacement, the check that must fail)
+            ("        out[i] = static_cast<signed char>((raw ^ 8) - 8);",
+             "        out[i] = static_cast<signed char>(raw);",
+             "4-bit"),
+            ("    return ~(a ^ b);",
+             "    return (a ^ b);",
+             "binary dot over +/-1"),
+        )
+        for needle, replacement, failing in mutations:
+            with self.subTest(mutation=needle.strip()[:40]):
+                with tempfile.TemporaryDirectory() as tmp:
+                    compat = Path(tmp) / "compat"
+                    shutil.copytree(COMPAT, compat)
+                    target = compat / "rocmlite" / "packed_int.hpp"
+                    text = target.read_text(encoding="utf-8")
+                    self.assertEqual(text.count(needle), 1, "the mutation site moved")
+                    target.write_text(text.replace(needle, replacement), encoding="utf-8")
+                    run = self._run(include=compat, extra=("-I", str(ROOT / "tests")))
+                    self.assertNotEqual(run.returncode, 0, "the mutant passed")
+                    self.assertIn(failing, run.stdout)
+
+    def test_the_580_kernel_parses_on_the_host(self) -> None:
+        """Nothing parsed `runtime/non_wmma_fallback.hpp` before this.
+
+        The kernel that runs on the 580 lives inside `#if defined(__HIPCC__)`, so every other test
+        in this repository preprocessed it away: a typo there cost a GPU session to find. The stub
+        HIP headers now parse it, and `__half2float`/`__align__` are the two names that had to be
+        added for it to be possible.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "parse.cpp"
+            src.write_text('#define __HIPCC__ 1\n#include "non_wmma_fallback.hpp"\n'
+                           "int main() { return 0; }\n", encoding="utf-8")
+            # `-Wno-unknown-pragmas`: `RLL_DOT_UNROLL` is `_Pragma("unroll")`, which the host
+            # compiler does not know. That is the stub environment, not the kernel.
+            cmd = [compiler(), "-std=c++17", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",
+                   "-Wno-unknown-pragmas", f"-I{STUB}", f"-I{COMPAT}", f"-I{RUNTIME}", str(src)]
+            run = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_the_doc_names_every_primitive(self) -> None:
+        doc = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
+        for name in arch_caps.INT_PRIMITIVES:
+            if name == "pi_popcount32":
+                continue      # mentioned as the substrate, not as a primitive
+            self.assertIn(name, doc, f"docs/polaris-int.md does not mention {name}")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

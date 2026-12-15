@@ -75,14 +75,20 @@
 #endif
 #endif
 
-#if defined(RLL_GGUF_BUILTIN_FDOT2) && (defined(__gfx906__) || defined(__gfx90a__) || \
-    defined(__gfx1010__) || defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1100__))
+// The rule is a deny list, and it is the same one `non_wmma_fallback.hpp` applies: the parts known
+// to lack the instruction are excluded by name, everything else keeps it. An allow list would also
+// be correct, but a compiler that spells its target macro differently would then silently cost the
+// 6700 XT its dot -- a slow-but-correct surprise, which is the worse of the two failure modes.
+#if defined(RLL_GGUF_BUILTIN_FDOT2) && !defined(__gfx803__) && !defined(__gfx900__) \
+    && !defined(__gfx902__) && !defined(__gfx90c__) && !defined(__gfx1010__) \
+    && !defined(__gfx1011__) && !defined(__gfx1012__)
 #define RLL_GGUF_HAVE_FDOT2 1
 #endif
 
 // `v_dot4_i32_i8`: gfx906 and gfx10.1 and later. Not gfx803, not gfx900, not RDNA1.
-#if defined(RLL_GGUF_BUILTIN_SDOT4) && (defined(__gfx906__) || defined(__gfx90a__) || \
-    defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1100__))
+#if defined(RLL_GGUF_BUILTIN_SDOT4) && !defined(__gfx803__) && !defined(__gfx900__) \
+    && !defined(__gfx902__) && !defined(__gfx90c__) && !defined(__gfx1010__) \
+    && !defined(__gfx1011__) && !defined(__gfx1012__)
 #define RLL_GGUF_HAVE_SDOT4 1
 #endif
 
@@ -91,6 +97,10 @@
 #endif
 #ifndef RLL_GGUF_HAVE_SDOT4
 #define RLL_GGUF_HAVE_SDOT4 0
+#endif
+
+#if RLL_GGUF_HAVE_FDOT2
+#include <hip/hip_fp16.h>   // __half2, which the instruction path reinterprets
 #endif
 
 namespace rocblaslt_nonwmma {

@@ -8,9 +8,8 @@ JSON document plus a shell env file, and it marks each piece with what it depend
 
 The plan also records two things that are not build flags:
 
-* the **reference target** kernel work is shaped and measured against -- Vega 20, because it is
-  the newest GCN part with the dot instructions, so every rung of the packed-dot ladder has a
-  real instruction there;
+* the **scope**: the two cards this edition exists for, and what each one is for -- an RX 6700 XT
+  is a dot-instruction part, an RX 580 is a vector/integer engine with no dot at all;
 * for a card TheRock cannot build for, the **framework route**: what to run instead, pinned,
   with that project's own constraints quoted as theirs.
 
@@ -118,11 +117,22 @@ ENV_OPTIONAL = {
 #: the convolution behind one small interface.
 FALLBACK_SOURCES = ("runtime/non_wmma_dispatch.cpp", "runtime/conv_launch.cpp")
 
-#: The target the VALU kernels are shaped and measured against. Vega 20 has dot2 *and* dot4 *and*
-#: the 4-bit dot8, on a wave64 part, so a kernel written for it degrades down the ladder by
-#: swapping one inner product rather than by being rewritten. gfx1031 is the shipping target,
-#: gfx803 is correctness-only: no packed fp16, no dot, no bf16.
-REFERENCE_TARGET = "gfx906"
+#: The two cards this edition exists for. Nothing is planned for a card nobody here owns: the
+#: capability model still describes gfx900/gfx906 because the tools are general, but the plan, the
+#: tiles and the docs are shaped around these two.
+SCOPE: Dict[str, Dict[str, str]] = {
+    "gfx1031": {
+        "card": "RX 6700 XT (Navi 22)",
+        "role": "performance card: fp16 dot2 and int8 dot4 are real instructions here",
+        "engine": "the stack (MIOpen, rocBLAS, hipBLASLt with generated logic) plus the VALU fallback",
+    },
+    "gfx803": {
+        "card": "RX 580 (Polaris 20)",
+        "role": "massively parallel vector and integer engine: no matrix cores, no dot, wave64",
+        "engine": "packed integer kernels (compat/rocmlite/packed_int.hpp) over the VALU pipeline, "
+                  "plus the community stack for frameworks",
+    },
+}
 
 #: The rung each target's quantised GEMM gets -- the same names `runtime/gguf_gemm.hpp` selects
 #: between, so a reader of the plan and a reader of the header see one ladder.
@@ -321,16 +331,8 @@ def build_plan(targets: List[str], prefix: str) -> Dict[str, object]:
                      else ("therock" if stack_targets else "standalone")),
         },
         "fallback_builds": fallback_builds,
-        "reference": {
-            "target": REFERENCE_TARGET,
-            "why": (
-                "the newest GCN part with v_dot2_f32_f16 and v_dot4_i32_i8, so every rung of the "
-                "packed-dot ladder has a real instruction to land on there and the same kernels "
-                "degrade downwards by swapping one inner product"
-            ),
-            "in_this_plan": REFERENCE_TARGET in targets,
-            "ladder": {t: arch_caps.gguf_rung(t) for t in targets if t in arch_caps.CAPS},
-        },
+        "scope": {t: SCOPE[t] for t in targets if t in SCOPE},
+        "ladder": {t: arch_caps.gguf_rung(t) for t in targets if t in arch_caps.CAPS},
         "framework_routes": {
             t: FRAMEWORK_ROUTES[t] for t in targets if t in FRAMEWORK_ROUTES
         },
@@ -532,9 +534,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             if route:
                 print(f"    route {route['route']}: {route['image']}:{route['tag']}")
                 print(f"      pin: {route['pin']}")
-        ref = plan["reference"]
-        print(f"  reference : {ref['target']} - {ref['why']}")
-        print("  ladder    : " + ", ".join(f"{t}={r}" for t, r in ref["ladder"].items()))
+        for target, role in plan["scope"].items():
+            print(f"  scope     : {target} {role['card']} - {role['role']}")
+        print("  ladder    : " + ", ".join(f"{t}={r}" for t, r in plan["ladder"].items()))
         print("  components: " + ", ".join(plan["components"]["enabled"]))
         print("  skipped   : " + ", ".join(plan["components"]["skipped"]))
         print()

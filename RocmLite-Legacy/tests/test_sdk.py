@@ -139,22 +139,27 @@ class PlanTests(unittest.TestCase):
         self.assertIn("hipBLASLt", polaris["gate2_matmul_epilogue"])
         self.assertIn("not built here", plan["fallback_builds"]["gfx803"]["verified"])
 
-    def test_the_reference_target_is_the_one_with_the_dots(self):
-        """Vega 20 is the reference because it has both dots on a wave64 part, not by preference."""
-        plan = sdk_plan.build_plan(["gfx1031", "gfx906", "gfx803"], "/opt/rocmlite")
-        ref = plan["reference"]
-        self.assertEqual(ref["target"], "gfx906")
-        self.assertTrue(ref["in_this_plan"])
-        caps = arch_caps.CAPS["gfx906"]
-        self.assertEqual(caps.dot2_f16, "yes")
-        self.assertTrue(caps.dot4_i8 and caps.int4_dot8)
-        self.assertFalse(caps.mfma or caps.wmma)
-        self.assertEqual(caps.wave, 64)
-        # Every rung in the ladder is the same string the capability model reports, so a reader of
-        # the plan cannot be told something the tools disagree with.
-        for target, rung in ref["ladder"].items():
-            self.assertEqual(rung, arch_caps.gguf_rung(target), target)
-        self.assertEqual(ref["ladder"], {"gfx1031": "I8", "gfx906": "I8", "gfx803": "FMA"})
+    def test_the_scope_is_the_two_cards_we_own(self):
+        """No plan for a card nobody has. Vega was a *reference for methods*, never a target."""
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+        scope = plan["scope"]
+        self.assertEqual(sorted(scope), ["gfx1031", "gfx803"])
+        self.assertIn("6700 XT", scope["gfx1031"]["card"])
+        self.assertIn("580", scope["gfx803"]["card"])
+        # The 580's role is the claim this edition makes about it: a vector/integer engine with
+        # no dot instruction, not a cut-down RDNA part.
+        self.assertIn("no dot", scope["gfx803"]["role"])
+        self.assertIn("packed_int.hpp", scope["gfx803"]["engine"])
+        self.assertIn("dot4", scope["gfx1031"]["role"])
+        # There is no reference target any more: gfx906 is modelled, not planned for.
+        self.assertNotIn("reference", plan)
+        ladder = plan["ladder"]
+        self.assertEqual(ladder, {"gfx1031": "I8", "gfx803": "FMA"})
+
+    def test_a_card_outside_the_scope_gets_no_role(self):
+        plan = sdk_plan.build_plan(["gfx1031", "gfx906"], "/opt/rocmlite")
+        self.assertEqual(sorted(plan["scope"]), ["gfx1031"])
+        self.assertIn("gfx906", plan["ladder"])      # modelled, so the ladder still reports it
 
     def test_the_rung_order_agrees_with_the_header(self):
         """The ladder is decided twice: once here, once in gguf_gemm.hpp. They must agree.

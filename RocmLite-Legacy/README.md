@@ -39,6 +39,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
 | `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
+| `compat/rocmlite/packed_int.hpp` | The 580's integer engine: binary (XNOR + popcount), 2-bit, 4-bit, int8 and SAD primitives, with the wrap-not-saturate semantics the VALU has | `[host-verified]` 29 checks: every primitive against an independent reference, field order and sign extension asserted, wraparound at `INT_MAX`, agreement with `dot_scalar.hpp`, three wrong variants caught; the device guards are tested by faking the builtin macro |
 | `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM, **forward + dgrad + wgrad**, **NCHW and NHWC**, **fp16 factors**, **double-buffered LDS**, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU, per-arch tile chooser | `[host-verified]` 133 checks: three direct double references, the **adjoint identity**, the double-buffered schedule, fp16 exact-vs-decoded and bounded-vs-originals, tile and int8-packing properties, mutations, ASan-clean; the **kernel bodies execute on the host** through the stub HIP runtime (144 checks: one thread per lane, real barrier, LDS overrun check, ThreadSanitizer-clean), which is not a GPU run |
 | `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, int8/int4 KV cache, device kernel | `[host-verified]` 47 checks against a double reference; device kernel needs `hipcc` + GPU |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
@@ -257,6 +258,8 @@ docs/wave-size.md    wave32 vs wave64 per target, why wave64 is not faster on gf
                      this project took from AMD-Ecosystem/moat (the gate idea, the fault list)
 docs/gcn4.md         gfx803/Polaris: the verified instruction set, what runs there, and which
                      upstream components still support the arch at 10.4
+docs/polaris-int.md  the 580's integer engine: what gfx803 really has, the four primitives and
+                     what they cost per instruction, the six avenues and where each stands
 docs/arch-ladder.md  the four-rung architecture ladder (FMA -> PK -> DOT2/DOT4), why Vega 20 is the
                      reference target, the three rungs of the quantised operator, and the 580's
                      two routes (community stack, or this library) stated as different things

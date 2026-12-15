@@ -221,23 +221,36 @@ class Generator(unittest.TestCase):
                     self.assertTrue(doc["Solutions"][0]["SolutionNameMin"].startswith(prefix),
                                     doc["Solutions"][0]["SolutionNameMin"])
 
-    def test_vega20_tiles_are_wave64_shaped(self) -> None:
-        """The reference profile: four 64-lane waves per workgroup, and a 128x128x32 tile."""
-        self.assertEqual(self.run_gen(archs=("gfx906",)), 0)
+    def test_the_6700_xt_profile_is_wave32_shaped_with_a_whole_dot_group(self) -> None:
+        """The profile for the performance card: eight 32-lane waves, and a K step a dot divides."""
+        self.assertEqual(self.run_gen(archs=("gfx1031",)), 0)
         doc = yaml.safe_load(
             next(self.out.rglob("*_HHS_HPA_NN_RocmLite.yaml")).read_text(encoding="utf-8"))
-        self.assertEqual(doc["ScheduleName"], "vega20")
-        self.assertEqual(doc["CUCount"], 60)
-        self.assertEqual(doc["Solutions"][0]["ISA"], [9, 0, 6])
+        self.assertEqual(doc["ScheduleName"], "navi22")
+        self.assertEqual(doc["CUCount"], 40)
+        self.assertEqual(doc["Solutions"][0]["ISA"], [10, 3, 1])
         for sol in doc["Solutions"]:
-            self.assertEqual(sol["WavefrontSize"], 64)
+            self.assertEqual(sol["WavefrontSize"], 32)
             threads = sol["WorkGroup"][0] * sol["WorkGroup"][1] * sol["WorkGroup"][2]
-            self.assertEqual(threads % 64, 0, sol["WorkGroup"])
-            self.assertEqual(threads, 256)
+            self.assertEqual(threads, 256, sol["WorkGroup"])   # eight waves of 32
             self.assertEqual(sol["MacroTile0"], sol["WorkGroup"][0] * sol["ThreadTile"][0])
         biggest = max(doc["Solutions"], key=lambda s: s["MacroTile0"] * s["MacroTile1"])
         self.assertEqual((biggest["MacroTile0"], biggest["MacroTile1"], biggest["DepthU"]),
                          (128, 128, 32))
+        # Both compute tiles take DepthU 32, so a dot2 pair and a dot4 quad always divide them.
+        for sol in doc["Solutions"][1:]:
+            self.assertEqual(sol["DepthU"] % 4, 0, sol["SolutionNameMin"])
+
+    def test_a_card_nobody_owns_keeps_the_baseline_tiles(self) -> None:
+        """gfx906 is still generated for, but its tiles are the baseline -- not shaped for a card
+        this edition does not serve. Its documents say so by having the baseline DepthU."""
+        self.assertEqual(self.run_gen(archs=("gfx906",)), 0)
+        doc = yaml.safe_load(
+            next(self.out.rglob("*_HHS_HPA_NN_RocmLite.yaml")).read_text(encoding="utf-8"))
+        self.assertEqual(doc["Solutions"][1]["DepthU"], 16)      # baseline, not the Navi22 32
+        self.assertEqual(doc["Solutions"][1]["ThreadTile"], [8, 4])
+        self.assertNotIn("gfx906", gen.TILES_BY_ARCH)
+        self.assertIn("gfx1031", gen.TILES_BY_ARCH)
 
     def test_a_k_step_the_rung_cannot_consume_is_refused(self) -> None:
         """v_dot2 needs an even DepthU, v_dot4 a multiple of four; otherwise the tile is unbuildable."""
