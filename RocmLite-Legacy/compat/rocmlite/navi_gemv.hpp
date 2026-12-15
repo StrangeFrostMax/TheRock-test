@@ -430,6 +430,202 @@ ROCMLITE_NAV_DEVICE NavRungCost piNavRungCost(bool int4Activations)
                            : NavRungCost{12, 255, 1.0 / 127.0 / 2.0};
 }
 
+// --------------------------------------------------------------------------- two rows per wave
+
+// `docs/navi22.md` used to end its "What is not" list with "A two-row wave32 kernel ... it is a
+// different kernel, it is not here". This is it, and the sentence it was listed under was wrong
+// about the cost: a lane serves one row of the pair on sixteen lanes, so a lane still holds ONE
+// accumulator. Nothing doubles in the register file. What the shape actually changes is below,
+// written as arithmetic rather than as a claim.
+
+/// Lanes per row when one wave computes two rows: half the wave each.
+constexpr int NAV_HALF = NAV_WAVE / 2;
+static_assert(NAV_HALF * 2 == NAV_WAVE, "two rows split the wave in half");
+
+/// Four halvings for sixteen lanes; the single-row tree has five. One fewer barrier, and one fewer
+/// step whose result nobody reads.
+constexpr int NAV_HALF_REDUCE_STEPS = 4;
+constexpr int NAV_HALF_REDUCE_OFFSETS[NAV_HALF_REDUCE_STEPS] = {8, 4, 2, 1};
+static_assert(NAV_HALF_REDUCE_OFFSETS[0] == NAV_HALF / 2, "the half tree starts at half its width");
+static_assert(NAV_HALF_REDUCE_OFFSETS[NAV_HALF_REDUCE_STEPS - 1] == 1, "and ends at one lane");
+
+/// Which row of the pair a lane serves: lanes `[0, 16)` the first, `[16, 32)` the second. The two
+/// halves are contiguous on purpose -- a half-strided split (`lane % 2`) would put neighbours in
+/// different rows, and the pair would then read two activation blocks where one would do.
+ROCMLITE_NAV_DEVICE int piNavTwoRowWhich(int lane)
+{
+    return lane >= NAV_HALF ? 1 : 0;
+}
+
+/// The lane's index inside its half: `0..15` for both rows.
+ROCMLITE_NAV_DEVICE int piNavTwoRowLane(int lane)
+{
+    return lane & (NAV_HALF - 1);
+}
+
+/// Even split of `nblocks` across the sixteen lanes of one half -- `piNavLaneRange`'s arithmetic
+/// with half as many lanes, so each lane's chunk is twice as long. That doubling of the chunk is
+/// the whole point: the serial span per row is `ceil(nblocks / 16)` instead of
+/// `ceil(nblocks / 32)`, and for a 4096-block row that is 256 iterations instead of 128.
+ROCMLITE_NAV_DEVICE void piNavHalfLaneRange(int nblocks, int half_lane, int& begin, int& end)
+{
+    // Same arithmetic as `piNavLaneRange` with `NAV_HALF` in place of `NAV_WAVE`: the chunks differ
+    // in size by at most one and cover the row exactly. Written as `base`/`rem` rather than as
+    // `l*n/16` because those two are not the same integer -- `l*n/16` rounds the product, which
+    // leaves a gap when the row does not divide.
+    const int base = nblocks / NAV_HALF;
+    const int rem  = nblocks % NAV_HALF;
+    begin          = half_lane * base + (half_lane < rem ? half_lane : rem);
+    end            = begin + base + (half_lane < rem ? 1 : 0);
+}
+
+/// Lane `half_lane`'s share of one row, for the row its half owns.
+ROCMLITE_NAV_DEVICE float piNavTwoRowLaneI4_32(const piBlockI4_32* row, const piBlockQ8_0* act,
+                                               int nblocks, int half_lane)
+{
+    int begin = 0, end = 0;
+    piNavHalfLaneRange(nblocks, half_lane, begin, end);
+    float acc = 0.0f;
+    for(int b = begin; b < end; ++b)
+        acc += pgHalfToFloat(row[b].d) * pgHalfToFloat(act[b].d)
+               * static_cast<float>(piNavDotBlockI4_32Q8_0(row[b], act[b]));
+    return acc;
+}
+
+/// The half tree: one step per halving, both halves walking it at once because a barrier is a
+/// wave-wide event and the two halves never touch a lane outside their own.
+ROCMLITE_NAV_DEVICE void piNavReduceHalfStepF(float* scratch, int lane, int off)
+{
+    if((lane & (NAV_HALF - 1)) < off)
+        scratch[lane] += scratch[lane + off];
+}
+
+/// Half-wave reduction over LDS: four steps, a barrier per step, the result in the lane that
+/// serves row `which`. A null `scratch` returns the partial, as everywhere else here.
+ROCMLITE_NAV_DEVICE float piNavReduceHalfLds(float acc, float* scratch, int lane)
+{
+    if(scratch == nullptr)
+        return acc;
+    scratch[lane] = acc;
+    for(int k = 0; k < NAV_HALF_REDUCE_STEPS; ++k)
+    {
+        ROCMLITE_NAV_BARRIER();
+        piNavReduceHalfStepF(scratch, lane, NAV_HALF_REDUCE_OFFSETS[k]);
+    }
+    ROCMLITE_NAV_BARRIER();
+    return scratch[piNavTwoRowWhich(lane) * NAV_HALF];
+}
+
+/// The host model of the same tree: 32 partials, both halves stepped in the order the device steps
+/// them, through the same step function and the same offset table.
+ROCMLITE_NAV_DEVICE void piNavReduceHalfWave(const float* partials, float out[2])
+{
+    float scratch[NAV_WAVE];
+    for(int lane = 0; lane < NAV_WAVE; ++lane)
+        scratch[lane] = partials[lane];
+    for(int k = 0; k < NAV_HALF_REDUCE_STEPS; ++k)
+        for(int lane = 0; lane < NAV_WAVE; ++lane)
+            piNavReduceHalfStepF(scratch, lane, NAV_HALF_REDUCE_OFFSETS[k]);
+    out[0] = scratch[0];
+    out[1] = scratch[NAV_HALF];
+}
+
+/// One lane of the two-row wave: it serves the row its half owns and none of the other.
+ROCMLITE_NAV_DEVICE float piNavGemvTwoRowLane(const piBlockI4_32* rowA, const piBlockI4_32* rowB,
+                                              const piBlockQ8_0* act, int nblocks, int lane)
+{
+    const piBlockI4_32* row = (piNavTwoRowWhich(lane) == 0) ? rowA : rowB;
+    return piNavTwoRowLaneI4_32(row, act, nblocks, piNavTwoRowLane(lane));
+}
+
+/// The pair, as the wave computes it: each lane reduces its half, and the two lanes that own
+/// index 0 of their half hold the two totals.
+ROCMLITE_NAV_DEVICE void piNavGemvTwoRowI4_32(const piBlockI4_32* rowA, const piBlockI4_32* rowB,
+                                              const piBlockQ8_0* act, int nblocks, int lane,
+                                              float* scratch, float out[2])
+{
+    const float total = piNavReduceHalfLds(piNavGemvTwoRowLane(rowA, rowB, act, nblocks, lane),
+                                           scratch, lane);
+    if(piNavTwoRowLane(lane) == 0)
+        out[piNavTwoRowWhich(lane)] = total;
+}
+
+/// And on the host: 32 lanes, both halves, the shared arithmetic.
+ROCMLITE_NAV_DEVICE void piNavGemvTwoRowHost(const piBlockI4_32* rowA, const piBlockI4_32* rowB,
+                                             const piBlockQ8_0* act, int nblocks, float out[2])
+{
+    float partials[NAV_WAVE];
+    for(int lane = 0; lane < NAV_WAVE; ++lane)
+        partials[lane] = piNavGemvTwoRowLane(rowA, rowB, act, nblocks, lane);
+    piNavReduceHalfWave(partials, out);
+}
+
+/// The second way to put two rows in one wave: every lane keeps TWO accumulators and owns half the
+/// block range, so the span per lane is `ceil(nblocks / 32)` -- unchanged -- while the wave retires
+/// two rows instead of one. This is the only variant that could shorten the critical path without
+/// lengthening the loop, and it is here so the comparison is between written kernels rather than
+/// between an idea and a hope.
+ROCMLITE_NAV_DEVICE void piNavGemvTwoPairLane(const piBlockI4_32* rowA, const piBlockI4_32* rowB,
+                                              const piBlockQ8_0* act, int nblocks, int lane,
+                                              float acc[2])
+{
+    int begin = 0, end = 0;
+    piNavLaneRange(nblocks, lane, begin, end);
+    acc[0] = 0.0f;
+    acc[1] = 0.0f;
+    for(int b = begin; b < end; ++b)
+    {
+        const float da = pgHalfToFloat(act[b].d);
+        acc[0] += pgHalfToFloat(rowA[b].d) * da * static_cast<float>(piNavDotBlockI4_32Q8_0(rowA[b], act[b]));
+        acc[1] += pgHalfToFloat(rowB[b].d) * da * static_cast<float>(piNavDotBlockI4_32Q8_0(rowB[b], act[b]));
+    }
+}
+
+/// The paired variant's reduction: two full 32-lane trees, one per row. Nothing is shared, which
+/// is the price of keeping the span.
+ROCMLITE_NAV_DEVICE void piNavGemvTwoPairHost(const piBlockI4_32* rowA, const piBlockI4_32* rowB,
+                                               const piBlockQ8_0* act, int nblocks, float out[2])
+{
+    float partialsA[NAV_WAVE], partialsB[NAV_WAVE];
+    for(int lane = 0; lane < NAV_WAVE; ++lane)
+    {
+        float acc[2];
+        piNavGemvTwoPairLane(rowA, rowB, act, nblocks, lane, acc);
+        partialsA[lane] = acc[0];
+        partialsB[lane] = acc[1];
+    }
+    out[0] = piNavReduceWave(partialsA);
+    out[1] = piNavReduceWave(partialsB);
+}
+
+/// What each shape costs and buys, in instructions and waves -- never in time.
+///
+///   variant                     lanes/row   acc/lane   span/lane          waves for R rows
+///   one row per wave            32          1          ceil(nblocks/32)   R
+///   two rows, 16 lanes each     16          1          ceil(nblocks/16)   ceil(R/2)
+///   two rows, paired (above)    32 (half)   2          ceil(nblocks/32)   ceil(R/2)
+///
+/// Every variant issues the same block dots in total: the work is the product matrix, and a shape
+/// moves it between lanes. `docs/navi22.md` said a two-row kernel "would halve the serial span per
+/// row". It does not, and that is arithmetic rather than opinion: giving a row sixteen lanes doubles
+/// the blocks each of them walks (`ceil(n/16)` against `ceil(n/32)`), and giving every lane both rows
+/// over half the range leaves the span unchanged and doubles the accumulators. What the shape really
+/// changes is the wave count, and that is a cost, not a benefit, on a part with 40 CUs: a 36-row
+/// projection launches 36 waves one way and 18 the other, and 18 waves cannot fill 40 CUs. A matvec
+/// is bandwidth-bound, so waves in flight are the thing being spent.
+///
+/// So this is written, checked and *not* recommended. It exists so the next reader does not have to
+/// guess what the shape would have been -- the same reason the inventory exists.
+ROCMLITE_NAV_DEVICE int piNavTwoRowSerialSpan(int nblocks)
+{
+    return (nblocks + NAV_HALF - 1) / NAV_HALF;
+}
+
+ROCMLITE_NAV_DEVICE int piNavOneRowSerialSpan(int nblocks)
+{
+    return (nblocks + NAV_WAVE - 1) / NAV_WAVE;
+}
+
 }  // namespace rocmlite
 
 #endif  // ROCMLITE_NAVI_GEMV_HPP

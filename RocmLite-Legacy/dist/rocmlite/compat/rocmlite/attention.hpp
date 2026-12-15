@@ -36,8 +36,9 @@
 //
 // What this is not: a tuned kernel. One thread computes one query row, which costs head_dim
 // accumulators per thread; that is a correctness-first layout, exactly like the GEMM fallback.
-// Tiling over KV with LDS staging, packed fp16 scores on parts that have VOP3P, and DPP for the
-// reductions are all tuning, and they wait for a GPU to measure on.
+// Tiling over KV with LDS staging lives in `attention_tile.hpp` -- it is *validated* there against
+// this file, and what still waits for a GPU is its price, not its correctness. Packed fp16 scores
+// on parts that have VOP3P and DPP for the reductions are still unwritten.
 //
 // Graph capture: the kernel below allocates nothing, synchronises nothing, and touches no stream
 // state, so it is recordable into a HIP graph with no special handling. `docs/graphs.md` states

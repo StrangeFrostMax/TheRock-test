@@ -92,14 +92,28 @@ dequantise-and-FMA is the ceiling there and this is already it.
 - **fp8.** The card has no fp8 anything; `numeric.hpp` carries codecs, not math.
 - **int8 *arithmetic* for attention.** Quantised *storage* is implemented above; integer score
   computation is a different change and is listed with the tuning work.
-- **Tiled KV over LDS, warp-level reductions, DPP.** These are how a *fast* attention kernel is
-  built, and they are exactly the sort of change that cannot be validated without a GPU. One
-  thread per query row is the reference path: correct, capture-safe, and honest about being slow.
+- **Tiled KV over LDS.** Written, and no longer listed as unverifiable: `compat/rocmlite/
+  attention_tile.hpp` stages K/V tiles in LDS for a workgroup of 64 query rows, and
+  `tests/attention_tile_check.cpp` compares it against `rllAttentionRow` -- the shipped kernel -- on
+  lengths that divide the tile, that do not, and that are shorter than one tile, under every mask,
+  with ALiBi, with GQA and through a scrambled paged cache. The numbers are equal to 1e-5, which is
+  what a validation of the *algorithm* can say. What a GPU is still needed for is the price: 512
+  barriers for 4096 tokens at a tile of eight, against none in the plain path.
+- **Warp-level reductions and DPP.** Still absent, and still the thing that would make the tiled
+  kernel *cheap* rather than merely correct. Their absence is why the tiling here only removes K/V
+  traffic and cannot reduce the accumulator count.
 
 Register cost, stated plainly because it decides where this is usable: one thread holds
 `head_dim` accumulators — 128 floats at `head_dim = 128` — so occupancy is poor at the wide end.
-`head_dim = 64` (32 accumulators) is where this path is comfortable. A tiled version fixes that,
-and it is tuning.
+`head_dim = 64` is where this path is comfortable.
+
+A tiled version does **not** fix that: `attention_tile.hpp` tiles KV, not `head_dim`, so its cost
+struct reports `accumulatorsPerThread == head_dim` and says so. The only way to cut the accumulators
+is to split `head_dim` across lanes, and that costs a cross-lane reduction and a broadcast *per KV
+element* — at 32 lanes and 4096 tokens, 4096 trees for one query row. That is a worse trade than the
+registers, which is the opposite of what this paragraph used to imply. `docs/isa-inventory.md`'s
+`v_add3_u32`/`v_lshl_add_u32` rows are the cheap version of the same instinct (cut instructions in
+the address arithmetic) and need no cross-lane anything.
 
 ## Layouts
 

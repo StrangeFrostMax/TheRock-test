@@ -17,11 +17,14 @@
 //
 // What this is not
 // ----------------
-// It is not an LDS-staged matrix tile: the activation block stays in registers, broadcast across
-// the eight rows a lane owns. Staging a *column* of activations through LDS would let several
-// waves share it across a wider tile, and that is the next step -- it is device-only code that no
-// host check can reach, so it is not written here rather than written unverified. The bank
-// arithmetic that step would need is in `docs/polaris-int.md`.
+// It is not a tile that spans waves: the eight rows live inside one wave, and the wave's 64 lanes
+// split the block range between them. A wider tile -- several waves sharing one staged activation
+// row -- is in `polaris_wgtile.hpp`, and the sentence that used to stand here ("device-only code
+// that no host check can reach") was wrong in a way worth recording: the *barrier* is device-only,
+// the *algorithm* is not. Where a lane's blocks begin, which row it serves, how eight partials
+// become one, and what the staged layout costs in bank conflicts are all integer arithmetic, and
+// `tests/polaris_wgtile_check.cpp` runs all of it against a double GEMM. Only the barrier's cost
+// needs silicon, and that is a measurement rather than a correctness question.
 //
 // Every function below is plain C++ on the host and is checked against a double reference GEMM and
 // against the matvec (`tests/polaris_tile_check.cpp`).

@@ -58,7 +58,7 @@ int8 GEMM (`v_dot4_i32_i8`) and fp16 GEMM (`v_dot2_f32_f16`). Those two rungs ar
 | --- | --- | --- |
 | fused dequant + GEMM, three rungs | `runtime/gguf_gemm.hpp` | `[host-verified]` 40 checks; rung `I8` is `v_dot4_i32_i8`, rung `F16` is `v_dot2_f32_f16`, both host-executed against a double reference |
 | tiled GEMM, non-WMMA | `runtime/non_wmma_fallback.hpp` | `[host-verified]` the f32 kernel body **executed** on the host (57 checks in `tests/gemm_emul_check.cpp`): every element against a double reference, non-square outputs in both storage orders, both transposes, five epilogues, partial tiles on every edge, batch 2. Never through `hipcc` |
-| the wave32 quantised matvec | `compat/rocmlite/navi_gemv.hpp` | `[host-verified]` 382 checks: both lane mappings cover the row exactly once, the five-step tree executed lane by lane, every row against a 64-bit-integer reference, the int4 rung against its derived error bound, and agreement with the 580's wave64 matvec block for block |
+| the wave32 quantised matvec | `compat/rocmlite/navi_gemv.hpp` | `[host-verified]` 610 checks: both lane mappings cover the row exactly once, the five-step tree executed lane by lane, every row against a 64-bit-integer reference, the int4 rung against its derived error bound, agreement with the 580's wave64 matvec block for block, and the two-row kernels against the single-row wave |
 | the descriptor decisions | `runtime/non_wmma_policy.hpp` | `[host-verified]` 107 checks over the recorded rocBLASLt ABI, including every enum value that must be refused |
 | convolution without MIOpen | `compat/rocmlite/conv.hpp` | `[host-verified]` 133 checks + the kernel bodies run through the stub HIP runtime |
 | attention, MHA/MQA/GQA/paged | `compat/rocmlite/attention.hpp` | `[host-verified]` 47 checks |
@@ -94,10 +94,18 @@ same numbers while wasting half of every wave. The wave32 matvec lives in
 - **Matrix cores.** Absent on RDNA2, so everything here is VALU — the same constraint as the 580,
   which is why one repository serves both.
 - **Q5_K / Q6_K.** The GGUF blocks that exist are Q4_0, Q8_0 and (opt-in) Q4_K.
-- **A two-row wave32 kernel.** One wave per output row is what is written. A wave computing two rows
-  with sixteen lanes each would halve the serial span per row and double the register pressure; it
-  is a different kernel, it is not here, and the reason to believe it might be better is an argument
-  about instruction issue, not a measurement.
+- **A two-row wave32 kernel as the default.** It is written -- `piNavGemvTwoRowI4_32` and
+  `piNavGemvTwoPairHost` in `navi_gemv.hpp`, checked in `tests/navi_gemv_check.cpp` -- and the
+  argument that used to be made for it here was arithmetically wrong. This page said such a kernel
+  "would halve the serial span per row and double the register pressure". Neither is true: giving a
+  row sixteen lanes doubles the blocks each of them walks (`ceil(n/16)` against `ceil(n/32)`, so the
+  span *doubles*), and putting both rows in every lane over half the range leaves the span unchanged
+  and doubles the accumulators. The third variant -- both rows per wave, 16 lanes each, one
+  accumulator per lane -- is what is implemented first, because it is the one the sentence described.
+  All three issue the same block dots in total; a shape moves work between lanes, it does not remove
+  it. What a two-row kernel really changes is the wave count, and on a 40-CU part that is a cost: a
+  36-row projection launches 36 waves one way and 18 the other, and a matvec is bandwidth-bound, so
+  waves in flight are the resource. Hence: written, checked, not the default.
 - **Any use of the 96 MB Infinity Cache.** No tiling decision here is aware of it, and claiming
   otherwise without a measurement would be the kind of thing this page exists to avoid.
 

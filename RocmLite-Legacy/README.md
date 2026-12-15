@@ -42,13 +42,15 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `compat/rocmlite/polaris_gemv.hpp` | The 580's quantised matvec: one wave per output row, 4-bit weights (both the on-disk q4_0 layout and a load-time-repacked one the primitive wants), int8 activations, a fused activation, and a `v_sad_u8` distance kernel | `[host-verified]` 211 checks: fp16 scales over all 65536 patterns, both layouts agreeing with a 64-bit reference, the quantisation error inside its half-step bound, the top-k order including a tie, and four wrong variants caught |
 | `compat/rocmlite/polaris_tile.hpp` | The 580's eight-row tile: one activation read reused across eight weight rows, both weight layouts, one LDS slice per row | `[host-verified]` 1280 checks: every tile row against a double GEMM *and* against the same row through the matvec, both layouts agreeing, every row inside its quantisation bound; the activation reuse is a source-level check with its own mutation |
 | `compat/rocmlite/polaris_lds.hpp` | The 580's local data share: an activation row staged once per workgroup and read by every wave, plus a bank model that computes the conflict degree of a layout instead of asserting it | `[host-verified]` 271 checks: the reduction tree executed lane by lane against an independently written tree and three wrong ones, the bank table (8 dwords → 16-way, 9 → 2-way, and the same property for 16/32/64 banks), staging round-tripping, and the staged row and tile matching the global path at either stride |
+| `compat/rocmlite/polaris_wgtile.hpp` | The 580's tile that **spans waves**: 32 rows per workgroup, `wg_lane -> (slice, row)`, one accumulator per lane instead of eight, one staged activation row shared by all four waves, and the cross-wave reduction `docs/polaris-int.md` listed as missing | `[host-verified]` 500 checks: the (slice, row) mapping as a permutation, the eight-slice split covering every row exactly once with chunks one apart, all 32 rows against a double GEMM and against the staged path, and a row-swap mutation that must change exactly the two rows |
 | `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM, **forward + dgrad + wgrad**, **NCHW and NHWC**, **fp16 factors**, **double-buffered LDS**, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU, per-arch tile chooser | `[host-verified]` 133 checks: three direct double references, the **adjoint identity**, the double-buffered schedule, fp16 exact-vs-decoded and bounded-vs-originals, tile and int8-packing properties, mutations, ASan-clean; the **kernel bodies execute on the host** through the stub HIP runtime (144 checks: one thread per lane, real barrier, LDS overrun check, ThreadSanitizer-clean), which is not a GPU run |
 | `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, int8/int4 KV cache, device kernel | `[host-verified]` 47 checks against a double reference; device kernel needs `hipcc` + GPU |
+| `compat/rocmlite/attention_tile.hpp` | Tiled attention: K/V tiles staged in LDS for a workgroup of 64 query rows, so global K/V reads fall by the tile width | `[host-verified]` 33 checks against `rllAttentionRow` itself -- lengths that divide the tile, do not divide it, and are shorter than one; every mask, ALiBi, GQA and a scrambled paged cache; a fully masked row is zero and not NaN; a stage that is one tile stale must differ; the read counts and 8 kB LDS footprint as arithmetic |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/wave_audit.py` | Wave-width audit: no `warpSize`, no wave intrinsics, no hardcoded lanes; capability model checked against MOAT's arch table | `[host-verified]` 7 tests, including a planted-fault self-test |
 | `tools/sdk_plan.py` | The drop-in prefix: real `THEROCK_ENABLE_*` flags, target list, env, version stamp | `[repo-verified]` flags cross-checked against the tree; inert flags are flagged |
 | `runtime/non_wmma_policy.hpp` | The descriptor decisions the fallback makes — orientation from layout order *and* `op_A`/`op_B`, output order, batch admissibility, epilogue mapping — with no HIP call in sight | `[host-verified]` 107 checks against the recorded ABI, including every enum value that must be refused and the four-case orientation truth table |
-| `compat/rocmlite/navi_gemv.hpp` | The RX 6700 XT's wave32 quantised matvec: one wave per row, two block mappings, a five-step LDS tree, and an opt-in int4-activation rung built on `v_dot8_i32_i4` | `[host-verified]` 382 checks: both mappings cover the row exactly once, the tree runs lane by lane, every row against a 64-bit reference, the int4 rung inside its derived error bound, and block-for-block agreement with the 580's wave64 matvec |
+| `compat/rocmlite/navi_gemv.hpp` | The RX 6700 XT's wave32 quantised matvec: one wave per row, two block mappings, a five-step LDS tree, an opt-in int4-activation rung built on `v_dot8_i32_i4`, and **two rows per wave** in both shapes it can take | `[host-verified]` 610 checks: both mappings cover the row exactly once, the tree runs lane by lane, every row against a 64-bit reference, the int4 rung inside its derived error bound, block-for-block agreement with the 580's wave64 matvec, and the two-row kernels against the single-row wave -- which is how the page's claim that they halve the serial span was found to be false |
 | `data/rocblaslt-abi.json` + `tools/abi_contract.py` | The rocBLASLt descriptor ABI transcribed from the pin — field names, types, enum values, the call site's locals — with the sha256 of every file it was read from | `[repo-verified]` the test-side stub header is *generated* from it, a test fails if the two drift, and `--tree` re-extracts from a real checkout (11 tests) |
 | `compat/rocmlite/portable.hpp` | The three compiler builtins the headers use (`memcpy`, `popcount`, `expf`), mapped for MSVC | `[host-verified by construction]` a test fails if a header starts using a fourth one; the whole shim path is compiled and run with `-DROCMLITE_FORCE_PORTABLE_BUILTINS=1`, which is as close to MSVC as a Linux box gets — MSVC itself has not been run |
 | `docs/polaris-int.md` | The RX 580's page: what gfx803 really has, what each primitive costs per instruction, the int8/4-bit/ternary limits, and the five measurements that would change it | `[repo-verified]` the ledger it describes is generated from `tools/arch_caps.py`, and a test fails if the two disagree |
@@ -98,7 +100,7 @@ fail).
 #    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
 python3 -m pip install --user pyyaml
 
-# 1. Everything that runs without a GPU: 293 tests, including the C++ checks below.
+# 1. Everything that runs without a GPU: 300 tests, including the C++ checks below.
 python3 -m unittest discover -s tests -t tests
 
 # 2. The C++ suites, one by one, exactly as the test runner builds them.
@@ -110,6 +112,10 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat/rocmlite \
     tests/polaris_tile_check.cpp -o /tmp/tile     && /tmp/tile        # 1280 checks
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat/rocmlite \
     tests/polaris_lds_check.cpp  -o /tmp/lds      && /tmp/lds         # 271 checks
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat/rocmlite \
+    tests/polaris_wgtile_check.cpp -o /tmp/wgtile && /tmp/wgtile      # 500 checks
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat -DROCMLITE_ATTENTION_HOST \
+    tests/attention_tile_check.cpp -o /tmp/attile && /tmp/attile      # 33 checks
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I runtime \
     tests/gguf_gemm_check.cpp    -o /tmp/gguf     && /tmp/gguf        # 40 checks
 
@@ -388,8 +394,9 @@ docs/gcn4.md         gfx803/Polaris: the verified instruction set, what runs the
 docs/polaris-int.md  the 580's integer engine: what gfx803 really has, the four primitives and
                      what they cost per instruction, the six avenues and where each stands
 docs/navi22.md       the 6700 XT's page: dot2/dot4/dot8, what each primitive costs there, what is
-                     implemented, the wave32 matvec and its int4-activation rung, and what is
-                     deliberately absent (bf16, matrix cores, a two-row wave)
+                     implemented, the wave32 matvec and its int4-activation rung, the two-row
+                     wave that is now written and why it is not the default, and what is
+                     deliberately absent (bf16, matrix cores)
 docs/isa-inventory.md  what the two cards' ISAs offer, capability by capability, and which of it
                      this repository uses: evidence, builtin reachability, and the five things
                      worth using next — with the two false claims this page found recorded in it
@@ -409,9 +416,9 @@ docs/port-openvino-sycl.md
                      porting this convolution to OpenVINO and SYCL: what is backend-independent,
                      the sequencing contract, phase exits, gates - a plan, executed nowhere
 compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim,
-                     the integer engine and the quantised matvec/tile/LDS for both cards, the
-                     6700 XT's wave32 matvec, and portable.hpp for the compilers that do not have
-                     GCC's builtins
+                     the integer engine and the quantised matvec/tile/LDS for both cards (including
+                     the workgroup tile that spans waves), the 6700 XT's wave32 matvec, tiled
+                     attention, and portable.hpp for the compilers that do not have GCC's builtins
 dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file
 tools/               patcher, patch definitions, logic generator, target reporter,
