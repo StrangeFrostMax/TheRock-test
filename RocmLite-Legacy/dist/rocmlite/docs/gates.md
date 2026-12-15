@@ -48,6 +48,13 @@ The runner prints `SKIP` rather than failing when there is no GPU or no `hipcc`,
 captures `HIPBLASLT_LOG_LEVEL=5` output so an algorithm selection or a fallback dispatch is
 visible in the log next to the numeric result.
 
+Both gate 2 runners accept `RLL_ARCH=<gfx target>`: unset, they use whatever device the machine has;
+set, they compile with `--offload-arch=<target>` and SKIP if the local device is a different card
+rather than reporting a pass for the wrong silicon. That matters here because the two cards this
+project exists for are `gfx1031` and `gfx803`, and one machine holds one of them. The matmul-epilogue
+gate additionally SKIPs when the prefix has no hipBLASLt, which is the case for the standalone
+`gfx803` install.
+
 ## Gate 2, convolution — `verify/gate2_conv.{cpp,sh}`
 
 The same idea for the convolution, which is not a hipBLASLt entry point and therefore needs its own

@@ -150,7 +150,8 @@ plan with two names in it. It produces two, because the cards are not in the sam
 | PCIe atomics | yes | no |
 | gate 0 (environment) | runnable | runnable |
 | gate 1 (generated logic) | runnable — 64 logic documents | **not applicable**: no TheRock build, so no generated logic exists to audit |
-| gate 2 (matmul epilogue, convolution) | runnable | runnable |
+| gate 2 — convolution | runnable | runnable: it compiles the launcher itself and needs no stack |
+| gate 2 — matmul epilogue | runnable | **not applicable**: it links hipBLASLt, which this prefix does not contain |
 | gate 3 (PyTorch vs hipBLASLt) | runnable | **not applicable**: needs a PyTorch build for this target |
 
 The plan carries that table as data — `stack.therock` / `stack.standalone`, a per-target
@@ -175,6 +176,11 @@ executes. The same header is included by `tests/kernel_model_check.cpp`, which c
 `rllScalarSdot4`/`rllScalarSdot8` directly against an independent reference with mutation checks —
 because on the host the builtin branch is false too. So the path Polaris takes is the path that is
 tested, not the one that is assumed; a static test pins the include and the guards in place.
+
+Both gate 2 runners take `RLL_ARCH` (`RLL_ARCH=gfx803 ./verify/gate2_conv.sh`): unset means "whatever
+card is in this machine", set means "the card I am building for", and a host whose device is the
+*other* card reports SKIP rather than a pass. An arch that is not modelled fails before the toolchain
+is even looked for, so a typo cannot masquerade as a SKIP.
 
 Nothing in this table was produced by building anything. There is no hipcc here: the flags, the
 routes and the gate matrix are composed from the capability model and the build graph, and gate 0 on

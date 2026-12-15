@@ -100,7 +100,7 @@
       "gates": {
         "gate0_environment": "runnable",
         "gate1_codeobjects": "not applicable: no TheRock build, so no generated logic to audit",
-        "gate2_matmul_epilogue": "runnable",
+        "gate2_matmul_epilogue": "not applicable: it links hipBLASLt, which a standalone prefix does not contain; the VALU GEMM is reachable through librocmlite.so but has no hipBLASLt API in front of it",
         "gate2_conv": "runnable",
         "gate3_torch": "not applicable: needs a PyTorch build for this target"
       },

@@ -162,16 +162,26 @@ def fallback_recipe(target: str, prefix: str, kind: str) -> Dict[str, object]:
         "pcie atomics": caps.pcie_atomics,
     }
 
-    gates = {}
+    # gate 2 comes in two forms and they are not interchangeable: the convolution gate compiles the
+    # launcher itself and needs no stack, while the matmul-epilogue gate links hipBLASLt and
+    # therefore cannot run on a prefix that has no hipBLASLt in it. Saying "gate 2: runnable" for a
+    # standalone install was wrong when this table was first written.
+    gates = {"gate0_environment": "runnable", "gate2_conv": "runnable"}
     for gate in GATES:
-        if gate in ("gate0_environment", "gate2_conv", "gate2_matmul_epilogue"):
-            gates[gate] = "runnable"
-        elif gate == "gate1_codeobjects":
+        if gate in gates:
+            continue
+        if gate == "gate1_codeobjects":
             gates[gate] = ("runnable" if kind == "therock"
                            else "not applicable: no TheRock build, so no generated logic to audit")
+        elif gate == "gate2_matmul_epilogue":
+            gates[gate] = ("runnable" if kind == "therock"
+                           else "not applicable: it links hipBLASLt, which a standalone prefix does "
+                                "not contain; the VALU GEMM is reachable through librocmlite.so but "
+                                "has no hipBLASLt API in front of it")
         else:  # gate3_torch
             gates[gate] = ("runnable" if kind == "therock"
                            else "not applicable: needs a PyTorch build for this target")
+    gates = {gate: gates[gate] for gate in GATES}
 
     return {
         "target": target,
