@@ -69,8 +69,16 @@ hipBLASLt is the one that PyTorch actually routes `linear`/attention matmuls thr
    gfx803 logic documents (TensileLite still knows `(8,0,3)`/`r9nano`) but nothing in this
    tree can build or validate them. Saying otherwise would be the same mistake the master
    plan made.
-2. **The non-WMMA dispatcher has never been compiled** — three `// ADAPT:` sites are
-   version-sensitive (`batch_count`, `op_a/op_b`, epilogue enum names). Gate 0 closes them.
+2. **The non-WMMA dispatcher now compiles and runs on the host** — but not with `hipcc`. The three
+   `// ADAPT:` sites are gone: the descriptor is read in `runtime/non_wmma_policy.hpp`, whose field
+   and enum names were transcribed from the pinned sources into `data/rocblaslt-abi.json`, and a
+   generated stub (`tests/rocblaslt_stub`) lets `tests/dispatch_check.cpp` build the real translation
+   unit and drive it through the stub HIP runtime. Gate 0's compile step builds it with `hipcc` when
+   one exists and says `STUB` when it used the type-check instead. The transcript itself is now
+   checked, not asserted: `setup_reference_tree.sh` fetches the six recorded files, and
+   `tools/abi_contract.py --tree <slice>` re-hashes them — run against that slice it prints
+   `ABI contract: OK`. The bundle carries both halves (`payload/` plus the stub under
+   `rocmlite/data/`), so the same check answers with no network and no checkout.
 3. **No GPU numerics.** Gates 2 and 3 require hardware; nothing here claims them.
 4. **Phase 2 patches are not implemented**, on the grounds above: unnecessary for gfx1031,
    unsafe for everything else, and (for gfx803) the wrong layer of the problem — the

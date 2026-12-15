@@ -81,4 +81,13 @@ bool tryDispatch(rocblaslt_handle        handle,
                  rocblaslt_epilogue      epilogue,
                  hipStream_t             stream);
 
+#if defined(RLL_NONWMMA_LAUNCH_HOST_CHECK)
+/// Test hook, defined only in the host-check build (`tests/dispatch_check.cpp`, which runs the
+/// dispatcher against `tests/hip_stub`). The arch is cached per device because a launch path must
+/// not ask the runtime twice; a check that wants to stand in several machines' shoes has to be
+/// able to forget. It is behind the same macro as the launch rewrite, so nothing that ships
+/// contains it.
+void forgetArchCache();
+#endif
+
 }  // namespace rocblaslt_nonwmma

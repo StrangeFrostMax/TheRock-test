@@ -147,15 +147,25 @@ class Dot2StagingTests(unittest.TestCase):
         self.assertIn("sBt[c][r]", self.text, "store must transpose on the way in")
 
     def test_packed_registers_read_along_k(self):
-        a = re.search(r"aReg\[m\] = \*reinterpret_cast<const __half2\*>\(&sA\[[^\]]+\]\[k\]\)", self.text)
-        b = re.search(r"bReg\[n\] = \*reinterpret_cast<const __half2\*>\(&sBt\[[^\]]+\]\[k\]\)", self.text)
+        # The pair is loaded through `rllLoadHalf2`, which memcpys instead of type-punning: same
+        # one dword load on the device, and no aliasing violation on the host compiler that
+        # type-checks (and, for the sibling kernel, executes) this file. What must not change is
+        # *which* two halves are paired: column k, of the staged tile, so the pair is two K values.
+        a = re.search(r"aReg\[m\] = rllLoadHalf2\(&sA\[[^\]]+\]\[k\]\)", self.text)
+        b = re.search(r"bReg\[n\] = rllLoadHalf2\(&sBt\[[^\]]+\]\[k\]\)", self.text)
         self.assertIsNotNone(a, "A pairs must be read at column k")
         self.assertIsNotNone(b, "B pairs must be read at column k of the transposed tile")
 
     def test_the_n_wise_pairing_is_absent(self):
-        # the original defect: &sB[k][...] reinterpreted as a packed pair
-        self.assertIsNone(re.search(r"reinterpret_cast<const __half2\*>\(&sB\[k\]", self.text),
-                          "B packed along N is the bug that made the dot sum wrong operands")
+        # The original defect, in its original spelling: `&sB[k][...]` reinterpreted as a packed
+        # pair. The comments are stripped first -- the file explains that defect in prose, and a
+        # check that forbade saying what went wrong would punish the documentation -- and then
+        # neither spelling may appear in the code.
+        code = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", self.text, flags=re.S))
+        self.assertNotIn("&sB[k]", code,
+                         "B packed along N is the bug that made the dot sum wrong operands")
+        self.assertNotIn("reinterpret_cast<const __half2*>", code,
+                         "a type-punned half2 load is an aliasing violation; use rllLoadHalf2")
 
     def test_half2_loads_are_aligned_by_construction(self):
         self.assertIn("(BLOCK_K + 2) % 2 == 0", self.text,

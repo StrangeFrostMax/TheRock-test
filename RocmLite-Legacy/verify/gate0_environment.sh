@@ -8,7 +8,7 @@
 #   * is HSA_OVERRIDE_GFX_VERSION set (i.e. are we already lying to the runtime)?
 #   * does the toolchain exist, and does it know the target?
 #   * does the installed hipBLASLt have a Tensile library for gfx1031 at all?
-#   * can the patched sources compile (P4's real risk)?
+#   * can the patched sources compile (P4's real risk)?  <-- the `compile` section below
 #
 # Exit code is 0 when every *required* check passes. Optional checks report INFO/SKIP.
 set -uo pipefail
@@ -75,6 +75,68 @@ if [ "${HSA_OVERRIDE_GFX_VERSION:-}" != "" ]; then
 fi
 if [ "$have_legacy" -eq 0 ]; then
   info "neither target GPU is present; gates 2 and 3 will SKIP"
+fi
+
+echo "== compile the change set =="
+# Gate 0's compile step, and the reason it is a section rather than a sentence: two of this
+# repository's translation units -- `runtime/conv_launch.cpp` and `runtime/non_wmma_dispatch.cpp` --
+# cannot be built without hipcc and the library's own headers. Everything else in the tree can be,
+# which is how they stayed unbuilt. So this either builds them or says, in one line, which stand-in
+# it used instead and what that stand-in does NOT prove.
+hipcc_bin="$(command -v hipcc || true)"
+if [ -n "$hipcc_bin" ]; then
+  for tgt in gfx1031 gfx803; do
+    for src in runtime/conv_launch.cpp; do
+      log="/tmp/gate0_$(basename "$src" .cpp)_$tgt.log"
+      if "$hipcc_bin" --offload-arch="$tgt" -std=c++17 -O2 -c "$src" \
+           -I compat -I runtime -o /tmp/gate0_$(basename "$src" .cpp)_$tgt.o >"$log" 2>&1; then
+        ok "hipcc built $src for $tgt"
+      else
+        bad "hipcc failed on $src for $tgt (see $log)"
+      fi
+    done
+  done
+  # The dispatcher needs the hipBLASLt include tree; when this script is run from inside a build
+  # of the patched library, ROCMLITE_LIB_ROOT points at `projects/hipblaslt/library`.
+  if [ -n "${ROCMLITE_LIB_ROOT:-}" ] && [ -d "$ROCMLITE_LIB_ROOT" ]; then
+    log=/tmp/gate0_dispatch.log
+    if "$hipcc_bin" --offload-arch=gfx1031 -std=c++17 -O2 -c runtime/non_wmma_dispatch.cpp \
+         -I compat -I runtime \
+         -I "$ROCMLITE_LIB_ROOT/include" \
+         -I "$ROCMLITE_LIB_ROOT/src/amd_detail/rocblaslt/include" \
+         -I "$ROCMLITE_LIB_ROOT/src/amd_detail/rocblaslt/src/include" \
+         -o /tmp/gate0_dispatch.o >"$log" 2>&1; then
+      ok "hipcc built runtime/non_wmma_dispatch.cpp"
+    else
+      bad "hipcc failed on runtime/non_wmma_dispatch.cpp (see $log)"
+    fi
+  else
+    info "ROCMLITE_LIB_ROOT unset: the dispatcher needs hipBLASLt's include tree; skipped"
+  fi
+else
+  # No hipcc. The stand-in is real but weaker, and the label says which: the compiler checks the
+  # launch argument lists and every descriptor field name against `tests/hip_stub` and the recorded
+  # ABI, and nothing at all is produced that a GPU could load.
+  stub_cxx="$(command -v g++ || command -v c++ || true)"
+  if [ -z "$stub_cxx" ]; then
+    info "no hipcc and no host C++ compiler: the compile step cannot run"
+  else
+    if "$stub_cxx" -std=c++17 -fsyntax-only -D__HIPCC__ -DRLL_CONV_LAUNCH_HOST_CHECK \
+         -I tests/hip_stub -I compat -I runtime runtime/conv_launch.cpp >/tmp/gate0_stub.log 2>&1; then
+      echo "  STUB  runtime/conv_launch.cpp type-checks against tests/hip_stub (not hipcc)"
+    else
+      bad "runtime/conv_launch.cpp does not type-check against the stub (see /tmp/gate0_stub.log)"
+    fi
+    if "$stub_cxx" -std=c++17 -fsyntax-only -D__HIPCC__ -DRLL_HIP_EMULATE \
+         -DRLL_HIP_STATIC_SHARED -DRLL_NONWMMA_LAUNCH_HOST_CHECK -Wno-unknown-pragmas \
+         -I tests/hip_stub -I tests/rocblaslt_stub -I runtime \
+         runtime/non_wmma_dispatch.cpp >/tmp/gate0_stub_dispatch.log 2>&1; then
+      echo "  STUB  runtime/non_wmma_dispatch.cpp compiles against the ABI + HIP stubs (not hipcc)"
+    else
+      bad "runtime/non_wmma_dispatch.cpp does not compile against the stubs (see /tmp/gate0_stub_dispatch.log)"
+    fi
+    info "hipcc absent: the type-check above is not a build; gate 2 is the run that would prove it"
+  fi
 fi
 
 echo "== installed Tensile library =="

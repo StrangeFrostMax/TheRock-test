@@ -1,0 +1,328 @@
+{
+  "about": [
+    "The rocBLASLt descriptor ABI this repository's fallback depends on, transcribed from the",
+    "sources at the commit TheRock pins -- not from memory, and not from a header that was",
+    "guessed. `tools/abi_contract.py` checks `runtime/non_wmma_policy.hpp`,",
+    "`runtime/non_wmma_dispatch.cpp` and `tests/rocblaslt_stub/rocblaslt.h` against this file,",
+    "and can re-extract from a real checkout to prove the transcript is still the truth."
+  ],
+  "provenance": {
+    "pinned_repository": "ROCm/rocm-libraries",
+    "pinned_commit": "702906f4c0383fb294c4963f63a81b7865a71f35",
+    "pinned_project": "projects/hipblaslt",
+    "extracted": "2026-12-15",
+    "how": "gh api repos/<repo>/contents/<path>?ref=<commit> --jq .content | base64 -d | sha256sum",
+    "note": [
+      "hipDataType is not in rocm-libraries: it is HIP's own header, so it is recorded from",
+      "ROCm/HIP with the commit that last touched the file (not the whole-repo HEAD), because",
+      "the enum is append-only and that commit is the one the transcript was read at."
+    ],
+    "files": [
+      {
+        "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/include/rocblaslt-types.h",
+        "sha256": "a08920700fd437754d3554aeb8220f56af8a0a337bd8dfd8e2682ed8e4a6f17c",
+        "why": "rocblaslt_epilogue, rocblaslt_pointer_mode, the rocblaslt_matmul_desc typedef"
+      },
+      {
+        "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/include/handle.h",
+        "sha256": "69031fb7b6571e402455a97c77b4c3b1eee99ffb25bcb3b8839d7af217209b8e",
+        "why": "struct _rocblaslt_matrix_layout and struct _rocblaslt_matmul_desc"
+      },
+      {
+        "path": "projects/hipblaslt/library/include/hipblaslt/hipblaslt.h",
+        "sha256": "3375dce4d6dacc0f584caad9d8c75fe36f6f33a65606e4098eb7db2044a7a4c7",
+        "why": "hipblasLtOrder_t, hipblasLtBatchMode_t, hipblasLtEpilogue_t"
+      },
+      {
+        "path": "projects/hipblas-common/library/include/hipblas-common/hipblas-common.h",
+        "sha256": "35d6a2b0a0f8a3cb12e7c6d21bb582eaff941dec97c56b86957f60b44255b7ef",
+        "why": "hipblasOperation_t, with the library's own static_asserts on the values"
+      },
+      {
+        "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/rocblaslt_mat.cpp",
+        "sha256": "a60b463b2ddd424ba2fd2d0764b686e79675643d82ec840d883d1d5ac885f8fb",
+        "why": "the call site: which locals exist in rocblaslt_matmul_impl at the hook point"
+      },
+      {
+        "repository": "ROCm/HIP",
+        "commit": "7082094aa02ee8193ca79c51e061380ac64f94e5",
+        "path": "include/hip/library_types.h",
+        "sha256": "4c430e622eaf4f562e45d3595a98aab00534425cdabdfc1792b64abbfd926663",
+        "why": "hipDataType"
+      }
+    ]
+  },
+  "enums": {
+    "rocblaslt_epilogue": {
+      "ROCBLASLT_EPILOGUE_DEFAULT": 1,
+      "ROCBLASLT_EPILOGUE_RELU": 2,
+      "ROCBLASLT_EPILOGUE_BIAS": 4,
+      "ROCBLASLT_EPILOGUE_RELU_BIAS": 6,
+      "ROCBLASLT_EPILOGUE_GELU": 32,
+      "ROCBLASLT_EPILOGUE_GELU_BIAS": 36,
+      "ROCBLASLT_EPILOGUE_RELU_AUX": 130,
+      "ROCBLASLT_EPILOGUE_RELU_AUX_BIAS": 134,
+      "ROCBLASLT_EPILOGUE_DRELU": 136,
+      "ROCBLASLT_EPILOGUE_DRELU_BGRAD": 152,
+      "ROCBLASLT_EPILOGUE_GELU_AUX": 160,
+      "ROCBLASLT_EPILOGUE_GELU_AUX_BIAS": 164,
+      "ROCBLASLT_EPILOGUE_DGELU": 192,
+      "ROCBLASLT_EPILOGUE_DGELU_BGRAD": 208,
+      "ROCBLASLT_EPILOGUE_BGRADA": 256,
+      "ROCBLASLT_EPILOGUE_BGRADB": 512,
+      "ROCBLASLT_EPILOGUE_SIGMOID": 1024,
+      "ROCBLASLT_EPILOGUE_SWISH_EXT": 65536,
+      "ROCBLASLT_EPILOGUE_SWISH_BIAS_EXT": 65540,
+      "ROCBLASLT_EPILOGUE_SWISH_AUX_EXT": 65664,
+      "ROCBLASLT_EPILOGUE_SWISH_AUX_BIAS_EXT": 65668,
+      "ROCBLASLT_EPILOGUE_CLAMP_EXT": 131072,
+      "ROCBLASLT_EPILOGUE_CLAMP_BIAS_EXT": 131076,
+      "ROCBLASLT_EPILOGUE_CLAMP_AUX_EXT": 131200,
+      "ROCBLASLT_EPILOGUE_CLAMP_AUX_BIAS_EXT": 131204
+    },
+    "hipblasLtOrder_t": {
+      "HIPBLASLT_ORDER_COL": 0,
+      "HIPBLASLT_ORDER_ROW": 1,
+      "HIPBLASLT_ORDER_COL16_4R32": 99,
+      "HIPBLASLT_ORDER_COL16_4R16": 100,
+      "HIPBLASLT_ORDER_COL16_4R8": 101,
+      "HIPBLASLT_ORDER_COL16_4R4": 102,
+      "HIPBLASLT_ORDER_COL16_4R2": 103,
+      "HIPBLASLT_ORDER_COL256_R128_EXT": 104
+    },
+    "hipblasLtBatchMode_t": {
+      "HIPBLASLT_BATCH_MODE_STRIDED": 0,
+      "HIPBLASLT_BATCH_MODE_POINTER_ARRAY": 1,
+      "HIPBLASLT_BATCH_MODE_GROUPED": 2
+    },
+    "hipblasOperation_t": {
+      "HIPBLAS_OP_N": 111,
+      "HIPBLAS_OP_T": 112,
+      "HIPBLAS_OP_C": 113
+    },
+    "hipDataType": {
+      "HIP_R_32F": 0,
+      "HIP_R_64F": 1,
+      "HIP_R_16F": 2,
+      "HIP_R_8I": 3,
+      "HIP_R_8U": 8,
+      "HIP_R_32I": 10,
+      "HIP_R_32U": 12,
+      "HIP_R_16BF": 14,
+      "HIP_R_4I": 16,
+      "HIP_R_8F_E4M3": 28,
+      "HIP_R_8F_E5M2": 29
+    },
+    "hipblasLtEpilogue_t": {
+      "HIPBLASLT_EPILOGUE_DEFAULT": 1,
+      "HIPBLASLT_EPILOGUE_RELU": 2,
+      "HIPBLASLT_EPILOGUE_BIAS": 4,
+      "HIPBLASLT_EPILOGUE_RELU_BIAS": 6,
+      "HIPBLASLT_EPILOGUE_GELU": 32,
+      "HIPBLASLT_EPILOGUE_GELU_BIAS": 36,
+      "HIPBLASLT_EPILOGUE_RELU_AUX": 130,
+      "HIPBLASLT_EPILOGUE_RELU_AUX_BIAS": 134,
+      "HIPBLASLT_EPILOGUE_DRELU": 136,
+      "HIPBLASLT_EPILOGUE_DRELU_BGRAD": 152,
+      "HIPBLASLT_EPILOGUE_GELU_AUX": 160,
+      "HIPBLASLT_EPILOGUE_GELU_AUX_BIAS": 164,
+      "HIPBLASLT_EPILOGUE_DGELU": 192,
+      "HIPBLASLT_EPILOGUE_DGELU_BGRAD": 208,
+      "HIPBLASLT_EPILOGUE_BGRADA": 256,
+      "HIPBLASLT_EPILOGUE_BGRADB": 512,
+      "HIPBLASLT_EPILOGUE_SIGMOID": 1024,
+      "HIPBLASLT_EPILOGUE_SWISH_EXT": 65536,
+      "HIPBLASLT_EPILOGUE_SWISH_BIAS_EXT": 65540,
+      "HIPBLASLT_EPILOGUE_SWISH_AUX_EXT": 65664,
+      "HIPBLASLT_EPILOGUE_SWISH_AUX_BIAS_EXT": 65668,
+      "HIPBLASLT_EPILOGUE_CLAMP_EXT": 131072,
+      "HIPBLASLT_EPILOGUE_CLAMP_BIAS_EXT": 131076,
+      "HIPBLASLT_EPILOGUE_CLAMP_AUX_EXT": 131200,
+      "HIPBLASLT_EPILOGUE_CLAMP_AUX_BIAS_EXT": 131204
+    }
+  },
+  "structs": {
+    "_rocblaslt_matrix_layout": {
+      "fields": [
+        [
+          "m",
+          "uint64_t"
+        ],
+        [
+          "n",
+          "uint64_t"
+        ],
+        [
+          "ld",
+          "int64_t"
+        ],
+        [
+          "type",
+          "hipDataType"
+        ],
+        [
+          "batch_count",
+          "int32_t"
+        ],
+        [
+          "batch_stride",
+          "int64_t"
+        ],
+        [
+          "batch_offset",
+          "int64_t"
+        ],
+        [
+          "order",
+          "hipblasLtOrder_t"
+        ],
+        [
+          "batch_mode",
+          "hipblasLtBatchMode_t"
+        ],
+        [
+          "group_count",
+          "int32_t"
+        ],
+        [
+          "rows_array",
+          "const void*"
+        ],
+        [
+          "cols_array",
+          "const void*"
+        ],
+        [
+          "ld_array",
+          "const void*"
+        ],
+        [
+          "rows_cols_int_width",
+          "int32_t"
+        ],
+        [
+          "ld_int_width",
+          "int32_t"
+        ]
+      ]
+    },
+    "_rocblaslt_matmul_desc": {
+      "fields": [
+        [
+          "op_A",
+          "hipblasOperation_t"
+        ],
+        [
+          "op_B",
+          "hipblasOperation_t"
+        ],
+        [
+          "epilogue",
+          "rocblaslt_epilogue"
+        ],
+        [
+          "pointermode",
+          "rocblaslt_pointer_mode"
+        ],
+        [
+          "bias",
+          "void*"
+        ],
+        [
+          "scaleA",
+          "void*"
+        ],
+        [
+          "scaleB",
+          "void*"
+        ],
+        [
+          "scaleC",
+          "void*"
+        ],
+        [
+          "scaleD",
+          "void*"
+        ],
+        [
+          "scaleE",
+          "void*"
+        ],
+        [
+          "amaxD",
+          "void*"
+        ],
+        [
+          "bias_type",
+          "hipDataType"
+        ]
+      ],
+      "not_modelled": [
+        "the fields after bias_type (e, aux_type, lde, stride_e, compute_type, act0/act1,",
+        "sm_count_target, streamk_tile_scheduling_ext, uniform_summation_order, int4_encoding_a_ext,",
+        "bias_stride, alpha_batch_stride, beta_batch_stride, grouped_hints, grouped_launch,",
+        "fused_epilogue, fused_prologue, emulation settings, ...) are omitted from the stub:",
+        "nothing here reads them, and claiming their offsets without modelling their types would be",
+        "a worse lie than omitting them. The read fields above are all before the omission."
+      ]
+    }
+  },
+  "call_site": {
+    "file": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/rocblaslt_mat.cpp",
+    "function": "rocblaslt_matmul_impl",
+    "anchor_before_hook": "    rocblaslt_status st = runContractionProblem(handle, algo, problem, gemmData);\n    adaptive.reset();\n",
+    "locals_the_hook_passes": [
+      "handle",
+      "matmul_descr",
+      "A",
+      "B",
+      "C",
+      "D",
+      "matA",
+      "matB",
+      "matC",
+      "matD",
+      "alpha",
+      "beta",
+      "m",
+      "n",
+      "k",
+      "lda",
+      "ldb",
+      "ldc",
+      "ldd",
+      "batch_stride_a",
+      "batch_stride_b",
+      "batch_stride_c",
+      "batch_stride_d",
+      "type_a",
+      "type_b",
+      "type_c",
+      "type_d",
+      "bias_type",
+      "epilogue",
+      "stream"
+    ],
+    "declaration_of_epilogue": "    rocblaslt_epilogue epilogue      = matmul_descr->epilogue;",
+    "note": [
+      "`epilogue` is a local of type rocblaslt_epilogue, which is why the switch in the dispatcher",
+      "must use ROCBLASLT_EPILOGUE_* names: HIPBLASLT_EPILOGUE_* is a different enum",
+      "(hipblasLtEpilogue_t) that happens to share values."
+    ]
+  },
+  "claims": {
+    "epilogue_enums_agree_by_name": {
+      "why": [
+        "hipblasLtEpilogue_t (the public hipBLASLt API) and rocblaslt_epilogue (the descriptor field)",
+        "are two different enums with the same values and different prefixes. Writing",
+        "HIPBLASLT_EPILOGUE_* against a rocblaslt_epilogue stops compiling, and writing the numbers",
+        "by hand would compile and be luck. This claim is what a test checks: the shared names",
+        "carry the shared values, so a divergence is caught when someone bumps the pin."
+      ],
+      "prefixes": [
+        "HIPBLASLT_",
+        "ROCBLASLT_"
+      ]
+    }
+  }
+}

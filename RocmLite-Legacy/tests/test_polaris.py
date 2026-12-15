@@ -395,10 +395,10 @@ int main() { return 0; }
         """The other card's page must not drift from the ledger either.
 
         `docs/navi22.md` describes what the 6700 XT has and what the same primitives compile to
-        there. Three things are checked: every native form the ledger claims for gfx1031 is named on
+        there. Four things are checked: every native form the ledger claims for gfx1031 is named on
         the page, the page does not claim bf16 (this part has no bf16 dot -- that is Dot9, later),
-        and the page says plainly that the wave64 matvec is not this card's shape rather than
-        implying the two cards share a kernel body.
+        the page points at the wave32 matvec that now exists instead of calling it absent, and the
+        header it points at is really there.
         """
         page = (ROOT / "docs" / "navi22.md").read_text(encoding="utf-8")
         # The instruction names, not the prose around them: a page may phrase the form however it
@@ -416,8 +416,17 @@ int main() { return 0; }
         self.assertIn("absent", page)                     # the things it does not have
         self.assertIn("bf16", page)
         self.assertIn("Dot9", page, "the bf16 dot is attributed to the wrong feature")
-        self.assertIn("wave32 matvec", page,
-                      "the page must say a wave32 matvec is not written")
+        # The page used to say a wave32 matvec was absent. It is not any more, so the page has to
+        # name the file and the rung, and the file has to exist -- a page that promises a header
+        # nobody can find is worse than one that admits the gap.
+        self.assertIn("navi_gemv.hpp", page, "the page must name the wave32 matvec's file")
+        self.assertIn("wave32 matvec", page, "the page must say the wave32 matvec exists")
+        self.assertNotIn("wave32 matvec** is not written", page)
+        self.assertTrue((ROOT / "compat" / "rocmlite" / "navi_gemv.hpp").is_file(),
+                        "docs/navi22.md points at compat/rocmlite/navi_gemv.hpp, which is missing")
+        self.assertIn("v_dot8_i32_i4", page, "the int4 rung's instruction must be named")
+        self.assertIn("piNavBlockErrorBoundI4", page,
+                      "the int4 rung's error bound must be stated, not implied")
 
         # ...and the 580 page points at this one, so the pair is navigable.
         polaris = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
