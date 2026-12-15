@@ -54,17 +54,35 @@ int8 GEMM (`v_dot4_i32_i8`) and fp16 GEMM (`v_dot2_f32_f16`). Those two rungs ar
 | piece | where | state |
 | --- | --- | --- |
 | fused dequant + GEMM, three rungs | `runtime/gguf_gemm.hpp` | `[host-verified]` 40 checks; rung `I8` is `v_dot4_i32_i8`, rung `F16` is `v_dot2_f32_f16`, both host-executed against a double reference |
-| tiled GEMM, non-WMMA | `runtime/non_wmma_fallback.hpp` | `[needs-runtime]` parses on the host, has never been through `hipcc` |
+| tiled GEMM, non-WMMA | `runtime/non_wmma_fallback.hpp` | `[host-verified]` the f32 kernel body **executed** on the host (57 checks in `tests/gemm_emul_check.cpp`): every element against a double reference, non-square outputs in both storage orders, both transposes, five epilogues, partial tiles on every edge, batch 2. Never through `hipcc` |
+| the wave32 quantised matvec | `compat/rocmlite/navi_gemv.hpp` | `[host-verified]` 382 checks: both lane mappings cover the row exactly once, the five-step tree executed lane by lane, every row against a 64-bit-integer reference, the int4 rung against its derived error bound, and agreement with the 580's wave64 matvec block for block |
+| the descriptor decisions | `runtime/non_wmma_policy.hpp` | `[host-verified]` 107 checks over the recorded rocBLASLt ABI, including every enum value that must be refused |
 | convolution without MIOpen | `compat/rocmlite/conv.hpp` | `[host-verified]` 133 checks + the kernel bodies run through the stub HIP runtime |
 | attention, MHA/MQA/GQA/paged | `compat/rocmlite/attention.hpp` | `[host-verified]` 47 checks |
 | library logic for Tensile | `tools/gen_logic_suite.py` | `[repo-verified]` wave32 profile, schema-valid, rung in the solution name |
 | integer engine entry points | `compat/rocmlite/packed_int.hpp` | `[host-verified]` 35 checks, **both** the instruction path and the multiply path executed on the host by faking the builtin |
 | the quantised matvec and tile | `compat/rocmlite/polaris_{gemv,tile,lds}.hpp` | `[host-verified]` the same sources run here — but wave64 shapes inside them are the 580's, and are not used for this card |
 
-That last row is a real limitation, stated rather than blurred: `polaris_gemv.hpp` is written for a
-64-lane wave (one wave per output row, lane-strided blocks). On a 32-lane part the same source
-compiles and produces the same numbers, but it wastes half the wave. A wave32 matvec — two rows per
-wave, or one wave per row with lanes taking pairs of blocks — is not written.
+The last two rows are the wave-width story, which is worth stating rather than blurring:
+`polaris_gemv.hpp` is written for a 64-lane wave, and on a 32-lane part it compiles and produces the
+same numbers while wasting half of every wave. The wave32 matvec lives in
+`compat/rocmlite/navi_gemv.hpp`, and it is not a width swap:
+
+- **Mapping.** One wave per row, a lane takes `nblocks/32` blocks instead of `nblocks/64`. The
+  reduction is five halvings, from the same offset table that feeds the device loop and the host
+  driver, so the tree that runs on the card is the tree that was executed here.
+- **Block order.** Two mappings, and the difference is an argument about *memory*, not a
+  measurement: lane-strided (the straight port) has neighbouring lanes reading 18-byte blocks 576
+  bytes apart, while a contiguous chunk per lane puts them 18 bytes apart, so one 128-byte L2 sector
+  serves several lanes. Both are implemented and both agree with the reference; which is faster on
+  this card is **not** claimed, because nothing here was timed.
+- **The int4 rung.** `piNavDotBlockI4_32I4_32` computes 32 products with four `pi_dot_i4x8`, i.e.
+  four `v_dot8_i32_i4` on this card — an instruction the 580 does not have at all, where each of the
+  four is an unpack plus eight `v_mad_i32_i24`. The price is that the *activation* keeps 15 levels
+  instead of 255. So the rung is opt-in and comes with `piNavBlockErrorBoundI4`: activations rounded
+  to a shared step `d` are off by at most `d/2` each, so a block dot is off by at most
+  `(d/2)·Σ|w_i|`, and the check asserts the measured error is inside that bound rather than
+  asserting that it is small.
 
 ## What is not
 
@@ -73,7 +91,10 @@ wave, or one wave per row with lanes taking pairs of blocks — is not written.
 - **Matrix cores.** Absent on RDNA2, so everything here is VALU — the same constraint as the 580,
   which is why one repository serves both.
 - **Q5_K / Q6_K.** The GGUF blocks that exist are Q4_0, Q8_0 and (opt-in) Q4_K.
-- **A wave32 matvec.** See above.
+- **A two-row wave32 kernel.** One wave per output row is what is written. A wave computing two rows
+  with sixteen lanes each would halve the serial span per row and double the register pressure; it
+  is a different kernel, it is not here, and the reason to believe it might be better is an argument
+  about instruction issue, not a measurement.
 - **Any use of the 96 MB Infinity Cache.** No tiling decision here is aware of it, and claiming
   otherwise without a measurement would be the kind of thing this page exists to avoid.
 
@@ -84,14 +105,20 @@ In the order that would settle the most:
 1. **Mixed int4-by-int8: two `v_dot4` after widening versus eight multiplies.** This is the one
    place the two cards' arithmetic genuinely differs on the same format, and it decides whether
    `pi_dot_i4x8_i8x8_best` is worth its `_best`.
-2. **Int8 GEMM at rung `I8` against the fp16 rung** on the same shapes: the claim that four int8
+2. **The int4-activation rung against the int8 one**, on a real model: four `v_dot8_i32_i4` per
+   block against twelve instruction forms, paid for with 15 levels instead of 255. The bound in
+   `navi_gemv.hpp` says how far the answer can move; only a run says whether the answer that moves
+   is still good enough.
+3. **Lane-strided against contiguous blocks**, which is the one design decision in `navi_gemv.hpp`
+   that is currently an argument about cache lines rather than a number.
+4. **Int8 GEMM at rung `I8` against the fp16 rung** on the same shapes: the claim that four int8
    products per instruction beats two fp16 products despite the quantisation overhead.
-3. **The wave32 tile** (`TILES_NAVI22`, 128x128x32) against the baseline: is `DepthU` 32 worth
+5. **The wave32 tile** (`TILES_NAVI22`, 128x128x32) against the baseline: is `DepthU` 32 worth
    anything, or is the K step irrelevant next to occupancy?
-4. **LDS conflict cost on 32 banks with 32 lanes**: the model in `compat/rocmlite/polaris_lds.hpp`
+6. **LDS conflict cost on 32 banks with 32 lanes**: the model in `compat/rocmlite/polaris_lds.hpp`
    computes degrees for any bank count (16, 32, 64 all checked), so the arithmetic is already known;
    what is missing is the price.
-5. **Infinity Cache**: whether a tiled GEMV that re-reads a 4-bit matrix benefits from it at all,
+7. **Infinity Cache**: whether a tiled GEMV that re-reads a 4-bit matrix benefits from it at all,
    which needs a working ROCm on this card and a `rocminfo` that agrees.
 
 `docs/gates.md` says what each gate proves. A gate on this card that reports `runnable` without one

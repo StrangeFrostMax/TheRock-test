@@ -39,6 +39,14 @@ CASES = (
      "implicit-GEMM convolution (no MIOpen) against a direct double reference, with mutations"),
     ("conv_plan_check.cpp", [],
      "the launch plan: grid coverage, LDS request, refusals, and the wave table"),
+    ("navi_gemv_check.cpp", ["-I", str(ROOT / "compat")],
+     "the 6700 XT's wave32 matvec: both lane mappings, the 5-step tree, the int4 rung and its bound"),
+    ("policy_check.cpp", ["-I", str(HERE / "rocblaslt_stub"), "-I", str(ROOT / "runtime")],
+     "the dispatcher's descriptor decisions, against the recorded rocBLASLt ABI"),
+    ("gemm_emul_check.cpp", ["-DRLL_HIP_EMULATE", "-D__HIPCC__", "-I", str(HERE / "hip_stub"),
+                             "-I", str(HERE / "rocblaslt_stub"), "-I", str(ROOT / "runtime"),
+                             "-Wno-unknown-pragmas", "-pthread"],
+     "the fallback's GEMM kernel executed on the host: both output orders, epilogues, partial tiles"),
 )
 
 
@@ -95,6 +103,36 @@ class FallbackCompileTests(unittest.TestCase):
                 run = subprocess.run(cmd, capture_output=True, text=True)
                 self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_the_dispatcher_compiles_and_runs(self):
+        """`runtime/non_wmma_dispatch.cpp` against the two stand-ins: the recorded rocBLASLt ABI and
+        the stub HIP runtime.
+
+        This is the translation unit that could not be compiled in any earlier round -- it needs the
+        library's own headers -- so its three `// ADAPT` blocks had never met a compiler. Now they
+        have, and the binary runs: the reject paths, the counters, and one 1x1xK problem end to end
+        with the stub reporting a gfx1031, which is what catches a wrong kernel argument or a flag
+        derived from the wrong convention.
+
+        It proves the file compiles and that its decisions and plumbing are right. It proves nothing
+        about hipcc accepting it (gate 0's compile step is that) and nothing about a GPU.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "dispatch_check"
+            cmd = [compiler(), "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+                   "-D__HIPCC__", "-DRLL_HIP_EMULATE", "-DRLL_HIP_STATIC_SHARED",
+                   "-DRLL_NONWMMA_LAUNCH_HOST_CHECK", "-Wno-unknown-pragmas",
+                   f"-I{HERE / 'hip_stub'}", f"-I{HERE / 'rocblaslt_stub'}",
+                   f"-I{ROOT / 'runtime'}",
+                   str(HERE / "dispatch_check.cpp"), str(ROOT / "runtime" / "non_wmma_dispatch.cpp"),
+                   "-o", str(binary), "-pthread"]
+            build = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("PASSED", run.stdout)
+            count = int(run.stdout.strip().split(":")[1].split()[0])
+            self.assertGreaterEqual(count, 50, "the dispatcher check lost checks")
+
     def test_all_checks_pass(self):
         for source, flags, what in CASES:
             with self.subTest(source=source):
@@ -127,6 +165,19 @@ class FallbackCompileTests(unittest.TestCase):
         run = self._build_and_run("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"])
         count = int(run.stdout.strip().split(":")[1].split()[0])
         self.assertGreaterEqual(count, 40, "attention suite lost checks")
+        run = self._build_and_run("navi_gemv_check.cpp", ["-I", str(ROOT / "compat")])
+        count = int(run.stdout.strip().split(":")[1].split()[0])
+        self.assertGreaterEqual(count, 350, "the wave32 matvec suite lost checks")
+        run = self._build_and_run("policy_check.cpp", ["-I", str(HERE / "rocblaslt_stub"),
+                                                       "-I", str(ROOT / "runtime")])
+        count = int(run.stdout.strip().split(":")[1].split()[0])
+        self.assertGreaterEqual(count, 100, "the policy suite lost checks")
+        run = self._build_and_run("gemm_emul_check.cpp",
+                                  ["-DRLL_HIP_EMULATE", "-D__HIPCC__", "-I", str(HERE / "hip_stub"),
+                                   "-I", str(HERE / "rocblaslt_stub"), "-I", str(ROOT / "runtime"),
+                                   "-Wno-unknown-pragmas", "-pthread"])
+        count = int(run.stdout.strip().split(":")[1].split()[0])
+        self.assertGreaterEqual(count, 50, "the emulated GEMM suite lost checks")
 
     def test_every_documented_attention_capability_has_a_named_check(self):
         """A pass count is not a list of what ran (AMD-Ecosystem/moat, references/validation.md).

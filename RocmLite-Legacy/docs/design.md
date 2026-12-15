@@ -156,6 +156,6 @@ improvement for diagnosis.
 | --- | --- |
 | `rocisa` rejects a gfx10.3 instruction in generated assembly | dot2 patch is opt-in; gate 0 compiles the library before anything else runs |
 | `DefaultSolution` seed from another arch carries arch-specific values | generator asserts the seed's `ISA` is not inherited into solutions (solutions carry explicit `ISA`), and `--strict-diff` prints every key the seed contributed |
-| `non_wmma_dispatch.cpp` field names drift with ROCm version | single `// ADAPT:` block, compile-time failure not runtime, documented contract in the header |
+| `non_wmma_dispatch.cpp` field names drift with ROCm version | the names are transcribed from the pin into `data/rocblaslt-abi.json`; `tools/abi_contract.py --check` compares the generated stub against it, `--tree` re-reads a real checkout and re-hashes it against the recorded sha256 (`ABI contract: OK` on the fetched slice), the bundle's own `payload/` answers the same offline, the translation unit compiles against the stub on every test run, and gate 0 compiles it with `hipcc` where one exists |
 | Fallback kernel numerics | gate 2 compares against a CPU fp64 reference at `1e-2` max abs error for fp16, and gate 2b does an fp32 case at `1e-5` |
 | Silent use of the fallback instead of a real kernel (perf cliff) | dispatcher sets `HIPBLASLT_LOG_LEVEL`-visible text "rocmlite-nonwmma-fallback" and bumps a counter exposed via `rocblaslt_nonwmma::stats()` |

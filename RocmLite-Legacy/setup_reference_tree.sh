@@ -31,6 +31,16 @@ paths=(
   "$H/library/src/amd_detail/rocblaslt/src/tensile_host.cpp"
   "$H/library/src/amd_detail/rocblaslt/src/CMakeLists.txt"
   "$H/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/aldebaran/104CU/Equality/aldebaran_Cijk_Ailk_Bjlk_BBS_BH_UserArgs.yaml"
+  # The ABI the dispatcher reads (data/rocblaslt-abi.json). These are not files the patcher
+  # edits; they are here so `tools/abi_contract.py --tree <dir>` can *check* the recorded
+  # sha256 against the pin instead of taking the transcript's word for it. Without them that
+  # check reports the four headers missing and proves nothing.
+  "$H/library/src/amd_detail/rocblaslt/include/rocblaslt-types.h"
+  "$H/library/src/amd_detail/rocblaslt/src/include/handle.h"
+  "$H/library/include/hipblaslt/hipblaslt.h"
+  # hipblas-common is a sibling project: written out in full, because `git show` will not
+  # resolve a `..` inside the path spec and silently reports the file missing.
+  "projects/hipblas-common/library/include/hipblas-common/hipblas-common.h"
 )
 
 mkdir -p "$target"

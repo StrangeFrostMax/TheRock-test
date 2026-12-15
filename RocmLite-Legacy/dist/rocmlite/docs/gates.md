@@ -193,7 +193,9 @@ Deliberately **not** taken, with the reason:
 
 - That `rocisa` accepts any gfx10.3 instruction the generator emits (`P2` is opt-in for
   this reason; gate 0's compile is the check).
-- That `non_wmma_dispatch.cpp` compiles: three `// ADAPT:` sites are version-sensitive and
-  are closed out by the first real build, not by inspection.
+- That `non_wmma_dispatch.cpp` compiles **with `hipcc`**. It compiles on every test run against
+  `tests/rocblaslt_stub` (the recorded ABI) and `tests/hip_stub`, and gate 0's compile section
+  builds it with `hipcc --offload-arch=gfx1031` when `ROCMLITE_LIB_ROOT` points at a hipBLASLt
+  tree — but no such build has been run here, and the stub is not a substitute for one.
 - Performance. A VALU-only library on RDNA2 is slower than a matrix-core part by
   construction; the bootstrap tiles are plausible, not tuned.

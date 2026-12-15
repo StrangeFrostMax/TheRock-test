@@ -8,20 +8,32 @@
 // library/src/amd_detail/rocblaslt/src/CMakeLists.txt).
 //
 // ---------------------------------------------------------------------------------------
-// ADAPT: three things below are version-sensitive and this file has never been through a
-// compiler in the authoring environment. Gate 0 (compile) is where they are closed out.
-// Each one is marked `// ADAPT`. The design keeps them isolated to a single expression
-// each, so the fix is a one-liner, not a refactor:
+// The descriptor questions, and where their answers live
 //
-//   1. ADAPT-1  batch count: `matD->batch_count` (rocblaslt_matrix_layout field).
-//   2. ADAPT-2  operation flags: op_a/op_b on the matmul descriptor. Until set, the
-//               fallback honours *layout order only*, which is correct for the common
-//               row-major/column-major A/B calls and declines otherwise only when the
-//               caller uses an explicit transpose op on a layout that hides it.
-//   3. ADAPT-3  epilogue names in the mapping switch.
+// This file used to carry three `// ADAPT` blocks: a batch-count field it believed was right, an
+// operation-flag question it deferred, and an epilogue switch whose labels belonged to a
+// different enum from the field it switched on. None of that survived contact with the pinned
+// sources, and none of it was checkable, because the file cannot be compiled without the
+// library's own headers.
 //
-// Everything else (dtypes, leading dims, batch strides, alpha/beta, stream) arrives as an
-// explicit parameter from the patched call site.
+// So the descriptor is now read in exactly one place -- `non_wmma_policy.hpp` -- whose answers
+// were transcribed from the sources at the pin (`data/rocblaslt-abi.json` records the file
+// hashes) and are executed on the host by `tests/policy_check.cpp` (107 checks, including every
+// value that must be refused) and `tests/gemm_emul_check.cpp` (57 checks, which run the kernel
+// body the flags steer). What is left here is the part that genuinely needs a device: classify
+// the arch, classify the pointers, ask whether a capture is running, and launch.
+//
+// Three answers that changed, for the record:
+//
+//   * `epilogue` is a `rocblaslt_epilogue`, so the cases are `ROCBLASLT_EPILOGUE_*`.
+//     `HIPBLASLT_EPILOGUE_*` is a different enum with the same values, and one label the old
+//     switch used -- `HIPBLASLT_EPILOGUE_GELUTANH` -- is in neither.
+//   * `op_A`/`op_B` are read. The old code derived the kernel's transposed flag from the layout
+//     order alone, which is correct in one of the four combinations.
+//   * `D`'s order is honoured (`transposeOut`). The kernel writes row-major natively; a
+//     column-major D descriptor -- the default -- was being written transposed. Square outputs
+//     hid it. The emulated check runs both orders, and refuses to pass if the "wrong" one would
+//     also have matched.
 // ---------------------------------------------------------------------------------------
 
 #include <string>
@@ -30,6 +42,7 @@
 #include "non_wmma_dispatch.hpp"
 
 #include "non_wmma_fallback.hpp"
+#include "non_wmma_policy.hpp"
 
 #include <hip/hip_fp16.h>
 
@@ -43,6 +56,30 @@ namespace {
 constexpr int kBlockM = 64;
 constexpr int kBlockN = 64;
 constexpr int kBlockK = 32;
+
+// The launch itself, behind a macro for the same reason the convolution's is: `<<<>>>` is not
+// C++, so a translation unit that cannot be built without hipcc cannot be type-checked either.
+// With `RLL_NONWMMA_LAUNCH_HOST_CHECK` the launch becomes a plain call -- the compiler checks the
+// argument list against the kernel's own signature, which is the part most likely to be wrong --
+// and `tests/dispatch_check.cpp` drives the whole dispatcher that way, including the 1x1x1 case
+// where one lane is the entire tile.
+#if defined(RLL_NONWMMA_LAUNCH_HOST_CHECK)
+// `rllStubLaunch` runs the grid with one std::thread per lane and a real barrier -- the emulator's
+// definition of a launch. So the check drives the same kernel body the GPU would, for every block.
+#define RLL_NONWMMA_LAUNCH(kernel, grid, block, shared, stream, ...) \
+    do                                                              \
+    {                                                               \
+        (void)(shared);                                             \
+        (void)(stream);                                             \
+        rllStubLaunch((kernel), (grid), (block), __VA_ARGS__);       \
+    } while(0)
+#else
+#define RLL_NONWMMA_LAUNCH(kernel, grid, block, shared, stream, ...) \
+    do                                                              \
+    {                                                               \
+        (kernel)<<<grid, block, shared, stream>>>(__VA_ARGS__);      \
+    } while(0)
+#endif
 
 std::atomic<unsigned long long> gDispatched{0};
 std::atomic<unsigned long long> gRejected{0};
@@ -166,55 +203,22 @@ bool readScalarI32(const void* p, int& out)
     return true;
 }
 
-bool layoutIsColumnMajor(rocblaslt_matrix_layout layout)
-{
-    // ADAPT-2, part 1: field name for the storage order of a matrix layout.
-    return layout != nullptr && layout->order == HIPBLASLT_ORDER_COL;
-}
-
-/// Maps the public epilogue onto the fallback's subset. Returns false for anything the
-/// kernel cannot reproduce exactly; the caller then keeps its not_implemented status.
-bool mapEpilogue(rocblaslt_epilogue in, Epilogue& out)
-{
-    // ADAPT-3: the epilogue enum gained variants over time. Only names present in the
-    // hipBLASLt this is built against may appear here; everything else must fall to
-    // `default` and be declined.
-    switch(in)
-    {
-    case HIPBLASLT_EPILOGUE_DEFAULT:
-        out = Epilogue::None;
-        return true;
-    case HIPBLASLT_EPILOGUE_BIAS:
-        out = Epilogue::Bias;
-        return true;
-    case HIPBLASLT_EPILOGUE_RELU:
-        out = Epilogue::Relu;
-        return true;
-    case HIPBLASLT_EPILOGUE_RELU_BIAS:
-        out = Epilogue::BiasRelu;
-        return true;
-    case HIPBLASLT_EPILOGUE_GELU:
-        out = Epilogue::GeluErf;
-        return true;
-    case HIPBLASLT_EPILOGUE_GELU_BIAS:
-        out = Epilogue::BiasGeluErf;
-        return true;
-    case HIPBLASLT_EPILOGUE_GELUTANH:
-        out = Epilogue::GeluTanh;
-        return true;
-    case HIPBLASLT_EPILOGUE_GELUTANH_BIAS:
-        out = Epilogue::BiasGeluTanh;
-        return true;
-    case HIPBLASLT_EPILOGUE_SWISH:
-        out = Epilogue::Silu;
-        return true;
-    case HIPBLASLT_EPILOGUE_SWISH_BIAS:
-        out = Epilogue::BiasSilu;
-        return true;
-    default:
-        return false;
-    }
-}
+static_assert(static_cast<int>(policy::Fused::none) == static_cast<int>(Epilogue::None),
+              "policy::Fused mirrors Epilogue, because the dispatcher static_casts one to the other");
+static_assert(static_cast<int>(policy::Fused::bias) == static_cast<int>(Epilogue::Bias), "");
+static_assert(static_cast<int>(policy::Fused::relu) == static_cast<int>(Epilogue::Relu), "");
+static_assert(static_cast<int>(policy::Fused::geluErf) == static_cast<int>(Epilogue::GeluErf), "");
+static_assert(static_cast<int>(policy::Fused::geluTanh) == static_cast<int>(Epilogue::GeluTanh),
+              "");
+static_assert(static_cast<int>(policy::Fused::silu) == static_cast<int>(Epilogue::Silu), "");
+static_assert(static_cast<int>(policy::Fused::biasRelu) == static_cast<int>(Epilogue::BiasRelu), "");
+static_assert(static_cast<int>(policy::Fused::biasGeluErf)
+                  == static_cast<int>(Epilogue::BiasGeluErf),
+              "");
+static_assert(static_cast<int>(policy::Fused::biasGeluTanh)
+                  == static_cast<int>(Epilogue::BiasGeluTanh),
+              "");
+static_assert(static_cast<int>(policy::Fused::biasSilu) == static_cast<int>(Epilogue::BiasSilu), "");
 
 /// The VALU-only targets this fallback serves, classified from the *current* device.
 ///
@@ -250,14 +254,17 @@ ValuArch classifyArch(const std::string& arch)
 }
 
 /// Cached per device index, so a multi-GPU handle sees the right answer for each GPU.
+struct ArchCacheEntry
+{
+    int      device = -1;
+    ValuArch arch   = ValuArch::none;
+};
+
+static ArchCacheEntry gArchCache[16];
+
 ValuArch archForDevice(int device)
 {
-    struct Entry
-    {
-        int      device = -1;
-        ValuArch arch   = ValuArch::none;
-    };
-    static Entry cache[16];
+    static ArchCacheEntry(&cache)[16] = gArchCache;
 
     if(device < 0)
         return ValuArch::none;
@@ -270,9 +277,24 @@ ValuArch archForDevice(int device)
         result = classifyArch(std::string(props.gcnArchName));
 
     if(device < 16)
-        cache[device] = Entry{device, result};
+        cache[device] = ArchCacheEntry{device, result};
     return result;
 }
+
+#if defined(RLL_NONWMMA_LAUNCH_HOST_CHECK)
+/// Test hook, compiled only into the host-check build: forget the per-device arch cache. The
+/// dispatcher caches "what is device 0" because a launch path should not ask twice, which makes a
+/// check that wants to try several machines impossible without this. It changes nothing about the
+/// decision, only about who is being asked.
+void forgetArchCacheImpl()
+{
+    for(auto& e : gArchCache)
+    {
+        e.device = -1;
+        e.arch   = ValuArch::none;
+    }
+}
+#endif
 
 ValuArch currentArch()
 {
@@ -306,7 +328,7 @@ bool archHasDot4(ValuArch arch)
 /// signedness variants (v_dot4_i32_iu8 / v_dot8_i32_iu4) need dot8-insts, which is gfx11+: no
 /// RDNA2 target has them, which is why 4-bit weights are widened to int8 here rather than
 /// feeding a W4A8 dot directly.
-bool archHasInt4Dot8(ValuArch arch)
+[[maybe_unused]] bool archHasInt4Dot8(ValuArch arch)
 {
     return archHasDot4(arch);
 }
@@ -328,6 +350,7 @@ bool launchInt8(const void*  A,
                 int64_t      batch,
                 bool         transA,
                 bool         transB,
+                bool         transposeOut,
                 bool         relu,
                 hipStream_t  stream)
 {
@@ -340,7 +363,7 @@ bool launchInt8(const void*  A,
     dim3 grid(gridX, gridY, gridZ);
     dim3 block(256);
 
-    gemmEpilogueKernelI8<T8, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
+    RLL_NONWMMA_LAUNCH((gemmEpilogueKernelI8<T8, kBlockM, kBlockN, kBlockK>), grid, block, 0, stream, 
         static_cast<const T8*>(A),
         static_cast<const T8*>(B),
         static_cast<int*>(D),
@@ -353,6 +376,7 @@ bool launchInt8(const void*  A,
         static_cast<int>(ldd),
         transA,
         transB,
+        transposeOut,
         relu,
         static_cast<long long>(batchStrideA),
         static_cast<long long>(batchStrideB),
@@ -381,6 +405,7 @@ bool launchTyped(const void*             A,
                  int64_t                 batch,
                  bool                    transA,
                  bool                    transB,
+                 bool                    transposeOut,
                  float                   alpha,
                  float                   beta,
                  Epilogue                epilogue,
@@ -404,7 +429,7 @@ bool launchTyped(const void*             A,
     const bool usePacked = std::is_same<TIn, __half>::value && archHasDot2(currentArch());
     if(usePacked)
     {
-        gemmEpilogueKernelH<TOut, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
+        RLL_NONWMMA_LAUNCH((gemmEpilogueKernelH<TOut, kBlockM, kBlockN, kBlockK>), grid, block, 0, stream, 
             reinterpret_cast<const __half*>(A),
             reinterpret_cast<const __half*>(B),
             static_cast<const TOut*>(C),
@@ -419,6 +444,7 @@ bool launchTyped(const void*             A,
             static_cast<int>(ldd),
             transA,
             transB,
+            transposeOut,
             alpha,
             beta,
             epilogue,
@@ -429,7 +455,7 @@ bool launchTyped(const void*             A,
         return hipPeekAtLastError() == hipSuccess;
     }
 
-    gemmEpilogueKernel<TIn, TOut, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
+    RLL_NONWMMA_LAUNCH((gemmEpilogueKernel<TIn, TOut, kBlockM, kBlockN, kBlockK>), grid, block, 0, stream, 
         static_cast<const TIn*>(A),
         static_cast<const TIn*>(B),
         static_cast<const TOut*>(C),
@@ -444,6 +470,7 @@ bool launchTyped(const void*             A,
         static_cast<int>(ldd),
         transA,
         transB,
+        transposeOut,
         alpha,
         beta,
         epilogue,
@@ -456,6 +483,13 @@ bool launchTyped(const void*             A,
 }
 
 }  // namespace
+
+#if defined(RLL_NONWMMA_LAUNCH_HOST_CHECK)
+void forgetArchCache()
+{
+    forgetArchCacheImpl();
+}
+#endif
 
 Stats stats()
 {
@@ -527,9 +561,21 @@ bool tryDispatch(rocblaslt_handle        handle,
     if(biasType != typeD && biasType != HIP_R_32F && biasType != HIP_R_16F)
         return reject("unsupported bias type");
 
-    Epilogue ep{};
-    if(!mapEpilogue(epilogue, ep))
-        return reject("epilogue not implemented by the fallback");
+    // The call site passes the epilogue twice -- as its own local and inside the descriptor -- and
+    // the two must agree. If they ever disagree, the patch is reading a different field than the
+    // one the descriptor's own type declares, and the only safe answer is to decline.
+    if(matmul_descr != nullptr && matmul_descr->epilogue != epilogue)
+        return reject("epilogue argument disagrees with the descriptor");
+
+    // Every descriptor question, answered once, from the recorded ABI. `analyse` returns the
+    // first thing wrong with a reason, so the reject path below has nothing to decide.
+    const policy::Decisions dec
+        = policy::analyse(matmul_descr, matA, matB, matC, matD);
+    if(!dec.verdict.ok)
+        return reject(dec.verdict.why);
+
+    const Epilogue ep
+        = static_cast<Epilogue>(static_cast<int>(dec.epilogue));
 
     // A capture in progress forbids the synchronous read a device-resident scalar needs. Host
     // scalars are fine, so only the device case is declined.
@@ -547,18 +593,19 @@ bool tryDispatch(rocblaslt_handle        handle,
     float betaF  = 0.0f;
     if(!readScalarF32(alpha, alphaF))
         return reject("unreadable alpha");
-    if(beta != nullptr && C != nullptr && !readScalarF32(beta, betaF))
+    // beta is read even when C is null: otherwise `betaF` stays zero and the check below can never
+    // fire, which is how a caller error (beta != 0, no C) would have been silently turned into a
+    // dropped term instead of a clean rejection. `tests/dispatch_check.cpp` is what found it.
+    if(beta != nullptr && !readScalarF32(beta, betaF))
         return reject("unreadable beta");
     if(!C && betaF != 0.0f)
         // beta != 0 with no C is a caller error; do not silently drop the term.
         return reject("beta != 0 with null C");
 
-    // ADAPT-1: batch count lives on the D matrix layout.
-    const int64_t batch = (matD->batch_count > 0) ? matD->batch_count : 1;
-
-    // ADAPT-2, part 2: transpose ops. Layout order alone until op_a/op_b are wired in.
-    const bool transA = layoutIsColumnMajor(matA);
-    const bool transB = layoutIsColumnMajor(matB);
+    const int64_t batch          = dec.batch;
+    const bool    transA         = dec.transA;
+    const bool    transB         = dec.transB;
+    const bool    transposeOut   = dec.transposeOut;
 
     // The kernel indexes with 32-bit ints for dimensions and 64-bit for batch strides.
     if(m > INT32_MAX || n > INT32_MAX || k > INT32_MAX || lda > INT32_MAX || ldb > INT32_MAX
@@ -608,10 +655,10 @@ bool tryDispatch(rocblaslt_handle        handle,
         launched = (typeA == HIP_R_8I)
                        ? launchInt8<signed char>(A, B, D, i8Bias, m, n, k, lda, ldb, ldd,
                                                  batchStrideA, batchStrideB, batchStrideD, batch,
-                                                 transA, transB, reluEp, stream)
+                                                 transA, transB, transposeOut, reluEp, stream)
                        : launchInt8<unsigned char>(A, B, D, i8Bias, m, n, k, lda, ldb, ldd,
                                                    batchStrideA, batchStrideB, batchStrideD, batch,
-                                                   transA, transB, reluEp, stream);
+                                                   transA, transB, transposeOut, reluEp, stream);
         if(!launched)
             return reject("int8 kernel launch failed");
 
@@ -623,27 +670,27 @@ bool tryDispatch(rocblaslt_handle        handle,
     if(typeA == HIP_R_16F && typeD == HIP_R_16F)
         launched = launchTyped<__half, __half>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
                                                batchStrideA, batchStrideB, batchStrideC,
-                                               batchStrideD, batch, transA, transB, alphaF, betaF,
+                                               batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF,
                                                ep, stream);
     else if(typeA == HIP_R_16F && typeD == HIP_R_32F)
         launched = launchTyped<__half, float>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
                                               batchStrideA, batchStrideB, batchStrideC,
-                                              batchStrideD, batch, transA, transB, alphaF, betaF,
+                                              batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF,
                                               ep, stream);
 #if defined(__HIP_PLATFORM_AMD__)
     else if(typeA == HIP_R_16BF && typeD == HIP_R_16BF)
         launched = launchTyped<hip_bfloat16, hip_bfloat16>(
             A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd, batchStrideA, batchStrideB,
-            batchStrideC, batchStrideD, batch, transA, transB, alphaF, betaF, ep, stream);
+            batchStrideC, batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF, ep, stream);
     else if(typeA == HIP_R_16BF && typeD == HIP_R_32F)
         launched = launchTyped<hip_bfloat16, float>(
             A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd, batchStrideA, batchStrideB,
-            batchStrideC, batchStrideD, batch, transA, transB, alphaF, betaF, ep, stream);
+            batchStrideC, batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF, ep, stream);
 #endif
     else if(typeA == HIP_R_32F && typeD == HIP_R_32F)
         launched = launchTyped<float, float>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
                                              batchStrideA, batchStrideB, batchStrideC,
-                                             batchStrideD, batch, transA, transB, alphaF, betaF, ep,
+                                             batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF, ep,
                                              stream);
     else
         return reject("unsupported dtype combination");

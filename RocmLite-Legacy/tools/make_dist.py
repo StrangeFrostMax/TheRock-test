@@ -321,10 +321,15 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
         (out / "rocmlite").mkdir()
         for name in ("apply_patches.py", "patch_engine.py", "rll_patches.py", "logic_schema.py",
                      "gen_logic_suite.py", "check_target_support.py", "arch_caps.py",
-                     "edition_matrix.py", "inspect_sdk.py", "sdk_plan.py", "wave_audit.py"):
+                     "edition_matrix.py", "inspect_sdk.py", "sdk_plan.py", "wave_audit.py",
+                     "abi_contract.py"):
             shutil.copy2(TOOLS / name, out / "rocmlite" / name)
         for sub in ("data", "runtime", "compat"):
             shutil.copytree(ROOT / sub, out / "rocmlite" / sub)
+        # The ABI stub is generated from `data/rocblaslt-abi.json` and compiled against by the
+        # tests, so it travels next to the record: `abi_contract.py --check` in the bundle then
+        # verifies the stub it ships instead of reporting it missing.
+        shutil.copytree(ROOT / "tests" / "rocblaslt_stub", out / "rocmlite" / "data" / "rocblaslt_stub")
         (out / "rocmlite" / "docs").mkdir(parents=True, exist_ok=True)
         for doc in ("sdk.md", "rocmLite-10.4.md", "isa-dot-matrix.md", "wave-size.md",
                     "audit-6way.md", "gcn4.md", "rocr.md", "attention.md", "graphs.md",
@@ -439,6 +444,7 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
 | `rocmlite/` | patcher, logic generator, schema snapshot, capability model, coverage matrix, payload inventory |
 | `rocmlite/rocmlite.json` | exactly which files were changed, how many lines, how many logic documents |
 | `rocmlite/MANIFEST.final.sha256` | the hash of every file this build produced |
+| `payload/projects/hipblas-common/...`, `payload/.../rocblaslt-types.h` | the four pinned headers the descriptor ABI was transcribed from, carried so the record can be checked without a network: `python3 rocmlite/abi_contract.py --tree payload` re-hashes them against `rocmlite/data/rocblaslt-abi.json` and answers `ABI contract: OK` |
 | `MANIFEST.bundle.sha256` | the hash of every file in *this* bundle -- including the headers in `rocmlite/compat/` and `rocmlite/runtime/`, which the SDK-tree manifests do not cover. `sha256sum -c MANIFEST.bundle.sha256` from the bundle root checks it |
 
 ## Provenance

@@ -29,7 +29,10 @@ From LLVM `GCNFeatures.td` (`FeatureISAVersion8_0_3` is `FeatureVolcanicIslands`
 
 The two that matter most: **no dot, and a popcount.** Everything below follows from that pair.
 The other card in this edition is the counterpart question — it has the dot instructions and the
-wrong wave width — and its bookkeeping is in `docs/navi22.md`.
+wrong wave width — and its bookkeeping is in `docs/navi22.md`. The matvec in
+`compat/rocmlite/polaris_gemv.hpp` is the 64-lane one; the 32-lane counterpart is
+`compat/rocmlite/navi_gemv.hpp`, and the two are compared row for row by
+`tests/navi_gemv_check.cpp` rather than assumed to agree.
 
 The header is seventeen functions in all, and every one of them is in the ledger
 (`tools/arch_caps.py`'s `INT_PRIMITIVES`, printed by `arch_caps.py --target gfx803`):

@@ -160,6 +160,30 @@ class DistBundleTests(unittest.TestCase):
         self.assertTrue((self.dest / "rocmlite/data/logic_schema_ref.json").is_file())
         self.assertTrue((self.dest / "rocmlite/rocmlite.patch").is_file())
 
+    def test_the_bundle_can_verify_its_own_abi_record_offline(self):
+        """The recorded ABI hashes must be checkable from the bundle alone.
+
+        `data/rocblaslt-abi.json` names six files and their sha256; four are in the payload now,
+        which means the shipped tool can re-hash the shipped sources with no checkout and no
+        network. Without the payload copy this check could only ever report "missing in tree", so
+        the test asserts both the answer and that the answer was reached from the bundle.
+        """
+        run = subprocess.run(
+            [sys.executable, str(DIST / "rocmlite" / "abi_contract.py"),
+             "--tree", str(DIST / "payload")],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("ABI contract: OK", run.stdout)
+        self.assertNotIn("missing in tree", run.stdout)
+        # ... and the stub it compiles the dispatcher against travels too, so the offline half of
+        # the tool also answers inside the bundle. Both halves of one record: no network, no
+        # checkout, and the answer is the same one the tests get here.
+        stub = subprocess.run([sys.executable, str(DIST / "rocmlite" / "abi_contract.py"), "--check"],
+                              capture_output=True, text=True)
+        self.assertEqual(stub.returncode, 0, stub.stdout + stub.stderr)
+        self.assertTrue((DIST / "rocmlite" / "data" / "rocblaslt_stub" / "rocblaslt.h").is_file())
+
     def test_sdk_pieces_are_installed_in_the_prefix(self):
         env = self.dest / "rocmlite-env.sh"
         self.assertTrue(env.is_file(), "the runner must install the environment script")

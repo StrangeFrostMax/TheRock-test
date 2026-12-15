@@ -17,6 +17,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstring>
 
 // ---- language keywords ---------------------------------------------------------------------
 #define __host__
@@ -30,13 +31,24 @@
 #define __align__(...)
 // `extern __shared__ float lds[]` becomes a plain `extern float lds[]`, which resolves to the
 // buffer defined below (emulation) or to nothing at all (parse-only mode, where nothing links).
+//
+// Kernels that declare *static* shared arrays instead (`__shared__ float tile[64][33]`) need those
+// arrays shared between the emulator's lanes, which a function-scope array is not unless it is also
+// `static`. That mapping is opt-in, because it would make the convolution kernels' `extern
+// __shared__` illegal: a translation unit either uses dynamic shared memory or static, and
+// `RLL_HIP_STATIC_SHARED` says which.
+#if defined(RLL_HIP_EMULATE) && defined(RLL_HIP_STATIC_SHARED)
+#define __shared__ static
+#else
 #define __shared__
+#endif
 
 // ---- the few builtin objects the kernels touch ----------------------------------------------
 struct RllStubDim3
 {
     unsigned x = 0, y = 0, z = 0;
     RllStubDim3() = default;
+    explicit RllStubDim3(unsigned v) : x(v), y(1), z(1) {}
     RllStubDim3(unsigned x_, unsigned y_, unsigned z_) : x(x_), y(y_), z(z_) {}
 };
 typedef RllStubDim3 dim3;
@@ -57,6 +69,8 @@ typedef RllStubDim3 dim3;
 // comment.
 #include <condition_variable>
 #include <mutex>
+#include <thread>
+#include <vector>
 
 /// A counting barrier. C++20's `std::barrier` would do, but this repository builds at -std=c++17
 /// everywhere and a version split between the tests and the shipped code is not worth it.
@@ -95,6 +109,32 @@ inline void __syncthreads()
         rllStubBarrier->arrive_and_wait();
 }
 
+/// Run one launch: every block in the grid, `block.x` lanes each, a barrier per block, blocks
+/// sequentially. This is what a kernel launch means once `<<<>>>` is taken away from it, and it is
+/// what the host-check build of a launcher macro calls.
+template <typename Fn, typename... Args>
+inline void rllStubLaunch(Fn kernel, RllStubDim3 grid, RllStubDim3 block, Args... args)
+{
+    for(unsigned z = 0; z < grid.z; ++z)
+        for(unsigned y = 0; y < grid.y; ++y)
+            for(unsigned x = 0; x < grid.x; ++x)
+            {
+                RllStubBarrier bar(block.x);
+                rllStubBarrier = &bar;
+                std::vector<std::thread> lanes;
+                lanes.reserve(block.x);
+                for(unsigned t = 0; t < block.x; ++t)
+                    lanes.emplace_back([&, t] {
+                        blockIdx  = RllStubDim3(x, y, z);
+                        threadIdx = RllStubDim3(t, 0, 0);
+                        kernel(args...);
+                    });
+                for(auto& lane : lanes)
+                    lane.join();
+                rllStubBarrier = nullptr;
+            }
+}
+
 /// Dynamic shared memory. One block is resident at a time in the emulator, so a single buffer is
 /// faithful to a real block's private LDS -- and both names the kernels use are defined here.
 ///
@@ -107,7 +147,6 @@ inline float lds_f32[16384];
 }
 
 #else
-#define __shared__
 static RllStubDim3 blockIdx, threadIdx;
 static inline void   __syncthreads() {}
 #endif
@@ -140,7 +179,27 @@ struct hipDeviceProp_t
     char gcnArchName[256];
     int  maxThreadsPerBlock;
     int  sharedMemPerBlock;
+    int  multiProcessorCount;
 };
+
+/// Which device the stub pretends to be, for the tests that need the *happy* path of code which
+/// asks the runtime what it is running on. Empty means "no device": every query fails, which is
+/// what the parse-only tests want and what a machine without ROCm has. Setting it to a gfx target
+/// makes `hipGetDevice`/`hipGetDeviceProperties` succeed and report that arch -- a claim about the
+/// stub, not about any hardware.
+inline const char*& rllStubGcnArchName()
+{
+    static const char* name = "";
+    return name;
+}
+
+/// Device pointers the stub has handed out, for `hipPointerGetAttributes`. Nothing allocates in
+/// these tests, so an unknown pointer is a host pointer, which is the same answer as a real
+/// runtime gives.
+inline bool rllStubIsDevicePointer(const void*)
+{
+    return false;
+}
 
 // ---- functions -----------------------------------------------------------------------------
 /// Every one of these returns hipErrorNotInitialized: there is no device, and a test that sees a
@@ -149,12 +208,52 @@ inline hipError_t hipGetDevice(int* device)
 {
     if(device != nullptr)
         *device = 0;
-    return hipErrorNotInitialized;
+    return rllStubGcnArchName()[0] != '\0' ? hipSuccess : hipErrorNotInitialized;
 }
 inline hipError_t hipGetDeviceProperties(hipDeviceProp_t* props, int)
 {
-    (void)props;
-    return hipErrorNotInitialized;
+    if(props == nullptr)
+        return hipErrorInvalidValue;
+    std::memset(props, 0, sizeof(*props));
+    if(rllStubGcnArchName()[0] == '\0')
+        return hipErrorNotInitialized;
+    std::strncpy(props->gcnArchName, rllStubGcnArchName(), sizeof(props->gcnArchName) - 1);
+    props->maxThreadsPerBlock   = 1024;
+    props->sharedMemPerBlock    = 64 * 1024;
+    props->multiProcessorCount  = 40;
+    return hipSuccess;
+}
+
+// The real enum (hip/hip_runtime_api.h): unregistered 0, host 1, device 2, managed 3, array 10.
+typedef enum hipMemoryType
+{
+    hipMemoryTypeUnregistered = 0,
+    hipMemoryTypeHost         = 1,
+    hipMemoryTypeDevice       = 2,
+    hipMemoryTypeManaged      = 3,
+    hipMemoryTypeArray        = 10
+} hipMemoryType;
+
+// Field names are the real ones -- `type`, not `memoryType`: HIP declares `enum hipMemoryType type`
+// and that is what the dispatcher reads.
+struct hipPointerAttribute_t
+{
+    hipMemoryType type;
+    int           device;
+    void*         devicePointer;
+    void*         hostPointer;
+    int           isManaged;
+    unsigned      allocationFlags;
+};
+
+inline hipError_t hipPointerGetAttributes(hipPointerAttribute_t* attr, const void* ptr)
+{
+    if(attr == nullptr)
+        return hipErrorInvalidValue;
+    std::memset(attr, 0, sizeof(*attr));
+    attr->type        = rllStubIsDevicePointer(ptr) ? hipMemoryTypeDevice : hipMemoryTypeHost;
+    attr->hostPointer = const_cast<void*>(ptr);
+    return hipSuccess;
 }
 inline hipError_t hipDeviceGetAttribute(int* value, hipDeviceAttribute_t, int)
 {
@@ -166,7 +265,7 @@ inline hipError_t hipStreamIsCapturing(hipStream_t, hipStreamCaptureStatus* stat
 {
     if(status != nullptr)
         *status = hipStreamCaptureStatusNone;
-    return hipErrorNotInitialized;
+    return rllStubGcnArchName()[0] != '\0' ? hipSuccess : hipErrorNotInitialized;
 }
 inline hipError_t hipGetLastError()
 {

@@ -14,6 +14,12 @@
 //   * Layout is row-major everywhere, consistently: A[m*lda+k], B[k*ldb+n], C[m*ldc+n],
 //     with transA/transB applied at load time. The draft loaded A/B row-major but wrote
 //     C/D column-major, which is only correct when M == N.
+//   * ...and `transposeOut` is how a *column-major* C/D is served: hipBLASLt stores a matrix
+//     column-major unless the layout says otherwise, so the native row-major store was right
+//     for `HIPBLASLT_ORDER_ROW` and silently transposed for everything else. The flag mirrors
+//     transA/transB on the output side; the dispatcher derives it from the descriptor
+//     (`runtime/non_wmma_policy.hpp`) and `tests/gemm_emul_check.cpp` runs the kernel both ways
+//     against a reference, so this is an executed claim and not a comment.
 //   * Bias is per-N, broadcast over M. The draft indexed bias by the output row, which is
 //     the wrong axis for every hipBLASLt/ATen linear-with-bias call.
 //   * Cooperative LDS loads are index-driven (`for idx = tid; idx < count; idx += nthr`),
@@ -216,6 +222,7 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernel(const TIn* __restrict_
                                                           int           ldd,
                                                           bool          transA,
                                                           bool          transB,
+                                                          bool          transposeOut,
                                                           float         alpha,
                                                           float         beta,
                                                           Epilogue      epilogue,
@@ -327,17 +334,33 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernel(const TIn* __restrict_
 
             float v = alpha * acc[m][n];
             if(beta != 0.0f && Cb != nullptr)
-                v += beta * rllToFloat<TOut>(Cb[gr * ldc + gc]);
+                v += beta * rllToFloat<TOut>(
+                    Cb[transposeOut ? gc * ldc + gr : gr * ldc + gc]);
 
             const float b = (hasBias(epilogue) && bias != nullptr) ? rllToFloat<TOut>(bias[gc]) : 0.0f;
-            Db[gr * ldd + gc] = rllFromFloat<TOut>(applyEpilogue(v, b, epilogue));
+            Db[transposeOut ? gc * ldd + gr : gr * ldd + gc]
+                = rllFromFloat<TOut>(applyEpilogue(v, b, epilogue));
         }
     }
 }
 
 // ------------------------------------------------------------------ fp16 dot2 variant
 
+/// Two halves as one register, without a type-punned load: the same reason `pgLoad32` uses
+/// `__builtin_memcpy` -- it is one dword load on the device and it is not an aliasing violation on
+/// a host compiler, which is what lets this file be type-checked (and its sibling kernel executed)
+/// outside hipcc. Alignment comes from the staging stride: `BLOCK_K + 2` halves is an even number
+/// of halves, so `&sA[r][k]` is 4-byte aligned for every even `k`.
+__device__ __forceinline__ __half2 rllLoadHalf2(const __half* p)
+{
+    __half2 v;
+    __builtin_memcpy(&v, p, sizeof(v));
+    return v;
+}
+
 // ------------------------------------------------------------------ fp16 dot2 variant
+
+
 //
 // Two defects in the first draft of this kernel, both fixed here:
 //
@@ -367,6 +390,7 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
                                                            int            ldd,
                                                            bool           transA,
                                                            bool           transB,
+                                                           bool           transposeOut,
                                                            float          alpha,
                                                            float          beta,
                                                            Epilogue       epilogue,
@@ -446,10 +470,10 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
             __half2 bReg[TN];
 #pragma unroll
             for(int m = 0; m < TM; ++m)
-                aReg[m] = *reinterpret_cast<const __half2*>(&sA[ty * TM + m][k]);
+                aReg[m] = rllLoadHalf2(&sA[ty * TM + m][k]);
 #pragma unroll
             for(int n = 0; n < TN; ++n)
-                bReg[n] = *reinterpret_cast<const __half2*>(&sBt[tx * TN + n][k]);
+                bReg[n] = rllLoadHalf2(&sBt[tx * TN + n][k]);
 
 #pragma unroll
             for(int m = 0; m < TM; ++m)
@@ -476,10 +500,12 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
 
             float v = alpha * acc[m][n];
             if(beta != 0.0f && Cb != nullptr)
-                v += beta * rllToFloat<TOut>(Cb[gr * ldc + gc]);
+                v += beta * rllToFloat<TOut>(
+                    Cb[transposeOut ? gc * ldc + gr : gr * ldc + gc]);
 
             const float b = (hasBias(epilogue) && bias != nullptr) ? rllToFloat<TOut>(bias[gc]) : 0.0f;
-            Db[gr * ldd + gc] = rllFromFloat<TOut>(applyEpilogue(v, b, epilogue));
+            Db[transposeOut ? gc * ldd + gr : gr * ldd + gc]
+                = rllFromFloat<TOut>(applyEpilogue(v, b, epilogue));
         }
     }
 }
@@ -596,6 +622,7 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelI8(const T8* __restrict
                                                             int       ldd,
                                                             bool      transA,
                                                             bool      transB,
+                                                            bool      transposeOut,
                                                             bool      relu,
                                                             long long strideA,
                                                             long long strideB,
@@ -709,7 +736,7 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelI8(const T8* __restrict
                 v += bias[gc];
             if(relu && v < 0)
                 v = 0;
-            Db[gr * ldd + gc] = v;
+            Db[transposeOut ? gc * ldd + gr : gr * ldd + gc] = v;
         }
     }
 }

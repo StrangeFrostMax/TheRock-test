@@ -12,6 +12,7 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
 | `rocmlite/` | patcher, logic generator, schema snapshot, capability model, coverage matrix, payload inventory |
 | `rocmlite/rocmlite.json` | exactly which files were changed, how many lines, how many logic documents |
 | `rocmlite/MANIFEST.final.sha256` | the hash of every file this build produced |
+| `payload/projects/hipblas-common/...`, `payload/.../rocblaslt-types.h` | the four pinned headers the descriptor ABI was transcribed from, carried so the record can be checked without a network: `python3 rocmlite/abi_contract.py --tree payload` re-hashes them against `rocmlite/data/rocblaslt-abi.json` and answers `ABI contract: OK` |
 | `MANIFEST.bundle.sha256` | the hash of every file in *this* bundle -- including the headers in `rocmlite/compat/` and `rocmlite/runtime/`, which the SDK-tree manifests do not cover. `sha256sum -c MANIFEST.bundle.sha256` from the bundle root checks it |
 
 ## Provenance
@@ -23,10 +24,10 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
     "rocm_version": "10.4.0",
     "source": "version.json"
   },
-  "payload_files": 8,
+  "payload_files": 12,
   "patch": {
     "path": "rocmlite.patch",
-    "bytes": 660980,
+    "bytes": 666989,
     "files": 80
   },
   "changes": [
@@ -477,19 +478,19 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.cpp",
       "kind": "added",
-      "added_lines": 659,
+      "added_lines": 706,
       "removed_lines": 0
     },
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.hpp",
       "kind": "added",
-      "added_lines": 84,
+      "added_lines": 93,
       "removed_lines": 0
     },
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_fallback.hpp",
       "kind": "added",
-      "added_lines": 718,
+      "added_lines": 745,
       "removed_lines": 0
     },
     {
