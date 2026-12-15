@@ -13,6 +13,7 @@ Everything below is from `tools/arch_caps.py --target gfx1031` (which reads LLVM
 | capability | gfx1031 | what it changes |
 | --- | --- | --- |
 | `v_dot2_f32_f16` | **present** (Dot10) | two fp16 products into an fp32 accumulator per instruction |
+| `v_dot2_i32_i16`, `v_dot2_u32_u16` | **present** (Dot2) | two int16 products per instruction — the 16-bit rung, which the 580 has no instruction for at all |
 | `v_dot4_i32_i8`, `v_dot4_u32_u8` | **present** (Dot1, Dot7) | four int8 products per instruction |
 | `v_dot8_i32_i4` | **present** (Dot5) | eight int4 products per instruction, packed 2:1 in memory |
 | packed fp16 (`v_pk_*_f16`) | present | fp16 is 2× fp32 rate, no conversion round trip |
@@ -36,6 +37,8 @@ points in `compat/rocmlite/packed_int.hpp`.
 | `pi_dot_i4x8` | `v_dot8_i32_i4` — **8 products, one instruction** | 8 × `v_mad_i32_i24` |
 | `pi_dot_i4x8_i8x8` / `_best` | 2 × `v_dot4_i32_i8` after widening the nibbles | 8 × `v_mad_i32_i24` |
 | `pi_binary_dot32` | `v_bcnt_u32_b32` — 32 products | the same instruction |
+| `pi_dot_i16x2` / `_best` | `v_dot2_i32_i16` — **2 products, one instruction** | 2 × `v_mul_i32_i16` + 1 add |
+| `pi_dot_u16x2` / `_best` | `v_dot2_u32_u16` — 2 unsigned products | 2 multiplies |
 | `pi_sad_u8x4` | `v_sad_u8` | the same instruction |
 
 The middle row is the interesting one, and it is *not* a win that has been claimed: no instruction
@@ -60,7 +63,7 @@ int8 GEMM (`v_dot4_i32_i8`) and fp16 GEMM (`v_dot2_f32_f16`). Those two rungs ar
 | convolution without MIOpen | `compat/rocmlite/conv.hpp` | `[host-verified]` 133 checks + the kernel bodies run through the stub HIP runtime |
 | attention, MHA/MQA/GQA/paged | `compat/rocmlite/attention.hpp` | `[host-verified]` 47 checks |
 | library logic for Tensile | `tools/gen_logic_suite.py` | `[repo-verified]` wave32 profile, schema-valid, rung in the solution name |
-| integer engine entry points | `compat/rocmlite/packed_int.hpp` | `[host-verified]` 35 checks, **both** the instruction path and the multiply path executed on the host by faking the builtin |
+| integer engine entry points | `compat/rocmlite/packed_int.hpp` | `[host-verified]` 45 checks, **both** the instruction path and the multiply path executed on the host by faking the builtin, including the int16 rung (`v_dot2_i32_i16`, `dot2-insts`) this card has and the 580 does not |
 | the quantised matvec and tile | `compat/rocmlite/polaris_{gemv,tile,lds}.hpp` | `[host-verified]` the same sources run here — but wave64 shapes inside them are the 580's, and are not used for this card |
 
 The last two rows are the wave-width story, which is worth stating rather than blurring:

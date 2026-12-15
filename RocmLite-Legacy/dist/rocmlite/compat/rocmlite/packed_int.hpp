@@ -274,6 +274,89 @@ ROCMLITE_PI_DEVICE int pi_dot_i4x8_i8x8_best(unsigned w, unsigned a_lo, unsigned
 #endif
 }
 
+// --------------------------------------------------------------------------- 16-bit
+
+// The 16-bit dot is the one rung the two cards do *not* share, and the only one this header was
+// missing: `v_dot2_i32_i16` / `v_dot2_u32_u16`, LLVM's `dot2-insts`, enabled by
+// `FeatureISAVersion10_3_0` (so gfx1030/gfx1031 have it) and by nothing gfx803 has.
+//
+// It is also the one the previous edition of `docs/isa-dot-matrix.md` said had "no dedicated
+// builtin". It has two: `__builtin_amdgcn_sdot2` and `__builtin_amdgcn_udot2`, both listed as
+// ClangBuiltin in LLVM's `IntrinsicsAMDGPU.td` and lowered from `int_amdgcn_sdot2`/`udot2` onto
+// `V_DOT2_I32_I16`/`V_DOT2_U32_U16`. A paper claim that a builtin does not exist is the kind of
+// thing that stops work for a year; `tools/isa_inventory.py` now derives it from the table.
+//
+// What it is for: two products per instruction at 16-bit precision. int8 quantisation loses the
+// tails of a distribution, and fp16 weights need a dequantise; a 16-bit fixed-point rung sits
+// between them, and it is the only way to accumulate 16-bit activation x 16-bit weight products
+// on this card without falling back to fp32 multiplies.
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_amdgcn_sdot2)
+#define ROCMLITE_PI_HAS_DOT2_BUILTIN 1
+#endif
+#endif
+#ifndef ROCMLITE_PI_HAS_DOT2_BUILTIN
+#define ROCMLITE_PI_HAS_DOT2_BUILTIN 0
+#endif
+
+/// Two signed 16-bit products, low field first. `acc` and the result wrap modulo 2^32, matching
+/// `v_dot2_i32_i16` with `clamp = false` -- the same contract as every other dot here.
+///
+/// Signedness is the whole difference between this and the unsigned twin below: a `sdot2` on a
+/// dword whose low half is `0xFFFF` multiplies by -1, a `udot2` by 65535. Getting that wrong is a
+/// wrong number rather than a crash, so the check asserts both directions explicitly.
+ROCMLITE_PI_DEVICE int pi_dot_i16x2(unsigned a, unsigned b, int acc)
+{
+    const int a0 = static_cast<int16_t>(static_cast<uint16_t>(a & 0xFFFFu));
+    const int a1 = static_cast<int16_t>(static_cast<uint16_t>(a >> 16));
+    const int b0 = static_cast<int16_t>(static_cast<uint16_t>(b & 0xFFFFu));
+    const int b1 = static_cast<int16_t>(static_cast<uint16_t>(b >> 16));
+    return pi_wrap_add_i32(static_cast<long long>(a0) * b0 + static_cast<long long>(a1) * b1, acc);
+}
+
+/// The instruction where the device has one. On gfx803 this is the arithmetic above -- two
+/// multiplies and an add, which is what the fancier name buys and nothing more.
+ROCMLITE_PI_DEVICE int pi_dot_i16x2_best(unsigned a, unsigned b, int acc)
+{
+#if ROCMLITE_PI_HAS_DOT2_BUILTIN
+    return __builtin_amdgcn_sdot2(a, b, acc, false);
+#else
+    return pi_dot_i16x2(a, b, acc);
+#endif
+}
+
+/// Two unsigned 16-bit products: `v_dot2_u32_u16`. The accumulator is still a wrapping 32-bit
+/// integer, so a long Q15 row can overflow -- that is the instruction's contract, not a bug, and
+/// the caller scales per block the way the int8 rungs do.
+ROCMLITE_PI_DEVICE int pi_dot_u16x2(unsigned a, unsigned b, int acc)
+{
+    const unsigned long long p0 = static_cast<unsigned long long>(a & 0xFFFFu)
+                                  * static_cast<unsigned long long>(b & 0xFFFFu);
+    const unsigned long long p1 = static_cast<unsigned long long>(a >> 16)
+                                  * static_cast<unsigned long long>(b >> 16);
+    return static_cast<int>(static_cast<unsigned>(p0 + p1) + static_cast<unsigned>(acc));
+}
+
+ROCMLITE_PI_DEVICE int pi_dot_u16x2_best(unsigned a, unsigned b, int acc)
+{
+#if ROCMLITE_PI_HAS_DOT2_BUILTIN
+    return static_cast<int>(__builtin_amdgcn_udot2(a, b, static_cast<unsigned>(acc), false));
+#else
+    return pi_dot_u16x2(a, b, acc);
+#endif
+}
+
+/// A whole row of 16-bit dots: `npairs` dwords of two int16 weights against two int16
+/// activations. This is the loop a 16-bit GEMV would run per lane, written once so the host check
+/// exercises the same sequence the device would.
+ROCMLITE_PI_DEVICE int pi_dot_i16_row(const unsigned* __restrict w, const unsigned* __restrict x,
+                                      int npairs, int acc)
+{
+    for(int i = 0; i < npairs; ++i)
+        acc = pi_dot_i16x2_best(w[i], x[i], acc);
+    return acc;
+}
+
 // --------------------------------------------------------------------------- distance
 
 /// Sum of absolute differences over four packed bytes: `v_sad_u8` with a zero accumulator. Not a

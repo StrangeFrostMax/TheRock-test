@@ -1,0 +1,941 @@
+{
+ "about": "What the two cards' ISAs offer, instruction by instruction and feature by feature, and which of it this repository uses. Checked by tools/isa_inventory.py.",
+ "cards": {
+  "gfx803": "GCN4 / Polaris, wave64",
+  "gfx1031": "RDNA2 / Navi 22, wave32"
+ },
+ "rows": [
+  {
+   "id": "dot2_i16",
+   "card": "gfx803",
+   "what": "two int16 products into int32",
+   "pseudo": "V_DOT2_I32_I16",
+   "feature": "FeatureDot2Insts",
+   "builtin": "__builtin_amdgcn_sdot2",
+   "available": "no",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_dot_i16x2",
+    "__builtin_amdgcn_sdot2"
+   ],
+   "ai_ml": "The only dot on this card with 16-bit operands: 2 products per instruction at 16-bit weight precision instead of 8. For quantisation-sensitive layers, or an int16 KV cache, it is the middle rung between int8 dot and fp16 dot that neither card has today."
+  },
+  {
+   "id": "dot2_i16",
+   "card": "gfx1031",
+   "what": "two int16 products into int32",
+   "pseudo": "V_DOT2_I32_I16",
+   "feature": "FeatureDot2Insts",
+   "builtin": "__builtin_amdgcn_sdot2",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_dot_i16x2",
+    "__builtin_amdgcn_sdot2"
+   ],
+   "ai_ml": "The only dot on this card with 16-bit operands: 2 products per instruction at 16-bit weight precision instead of 8. For quantisation-sensitive layers, or an int16 KV cache, it is the middle rung between int8 dot and fp16 dot that neither card has today."
+  },
+  {
+   "id": "dot2_u16",
+   "card": "gfx803",
+   "what": "two uint16 products into uint32",
+   "pseudo": "V_DOT2_U32_U16",
+   "feature": "FeatureDot2Insts",
+   "builtin": "__builtin_amdgcn_udot2",
+   "available": "no",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_dot_u16x2",
+    "__builtin_amdgcn_udot2"
+   ],
+   "ai_ml": "The unsigned twin, for Q15-style activations that are already offset to [0, 65535] and for ternary/binary packs widened to 16 bits."
+  },
+  {
+   "id": "dot2_u16",
+   "card": "gfx1031",
+   "what": "two uint16 products into uint32",
+   "pseudo": "V_DOT2_U32_U16",
+   "feature": "FeatureDot2Insts",
+   "builtin": "__builtin_amdgcn_udot2",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_dot_u16x2",
+    "__builtin_amdgcn_udot2"
+   ],
+   "ai_ml": "The unsigned twin, for Q15-style activations that are already offset to [0, 65535] and for ternary/binary packs widened to 16 bits."
+  },
+  {
+   "id": "dot4_i8",
+   "card": "gfx803",
+   "what": "four signed int8 products",
+   "pseudo": "V_DOT4_I32_I8",
+   "feature": "FeatureDot1Insts",
+   "builtin": "__builtin_amdgcn_sdot4",
+   "available": "no",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_sdot4"
+   ],
+   "ai_ml": "The workhorse of int8 inference; already the int8 rung of both GEMM paths."
+  },
+  {
+   "id": "dot4_i8",
+   "card": "gfx1031",
+   "what": "four signed int8 products",
+   "pseudo": "V_DOT4_I32_I8",
+   "feature": "FeatureDot1Insts",
+   "builtin": "__builtin_amdgcn_sdot4",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_sdot4"
+   ],
+   "ai_ml": "The workhorse of int8 inference; already the int8 rung of both GEMM paths."
+  },
+  {
+   "id": "dot8_i4",
+   "card": "gfx803",
+   "what": "eight signed int4 products",
+   "pseudo": "V_DOT8_I32_I4",
+   "feature": "FeatureDot1Insts",
+   "builtin": "__builtin_amdgcn_sdot8",
+   "available": "no",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_sdot8"
+   ],
+   "ai_ml": "4-bit weights at two per byte, which is what makes Q4_0 competitive on this card."
+  },
+  {
+   "id": "dot8_i4",
+   "card": "gfx1031",
+   "what": "eight signed int4 products",
+   "pseudo": "V_DOT8_I32_I4",
+   "feature": "FeatureDot1Insts",
+   "builtin": "__builtin_amdgcn_sdot8",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_sdot8"
+   ],
+   "ai_ml": "4-bit weights at two per byte, which is what makes Q4_0 competitive on this card."
+  },
+  {
+   "id": "dot4_u8",
+   "card": "gfx803",
+   "what": "four unsigned int8 products",
+   "pseudo": "V_DOT4_U32_U8",
+   "feature": "FeatureDot7Insts",
+   "builtin": "__builtin_amdgcn_udot4",
+   "available": "no",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_udot4"
+   ],
+   "ai_ml": "Unsigned activations let a zero point be folded into the accumulator instead of per element."
+  },
+  {
+   "id": "dot4_u8",
+   "card": "gfx1031",
+   "what": "four unsigned int8 products",
+   "pseudo": "V_DOT4_U32_U8",
+   "feature": "FeatureDot7Insts",
+   "builtin": "__builtin_amdgcn_udot4",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_udot4"
+   ],
+   "ai_ml": "Unsigned activations let a zero point be folded into the accumulator instead of per element."
+  },
+  {
+   "id": "dot2_f32_f16",
+   "card": "gfx803",
+   "what": "two fp16 products into fp32",
+   "pseudo": "V_DOT2_F32_F16",
+   "feature": "FeatureDot10Insts",
+   "builtin": "__builtin_amdgcn_fdot2",
+   "available": "no",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_fdot2"
+   ],
+   "ai_ml": "The fp16 rung: two products per instruction with an fp32 accumulator, which is the accuracy-preserving way to use fp16 on a part with no matrix cores."
+  },
+  {
+   "id": "dot2_f32_f16",
+   "card": "gfx1031",
+   "what": "two fp16 products into fp32",
+   "pseudo": "V_DOT2_F32_F16",
+   "feature": "FeatureDot10Insts",
+   "builtin": "__builtin_amdgcn_fdot2",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "__builtin_amdgcn_fdot2"
+   ],
+   "ai_ml": "The fp16 rung: two products per instruction with an fp32 accumulator, which is the accuracy-preserving way to use fp16 on a part with no matrix cores."
+  },
+  {
+   "id": "dot2c_f32_f16",
+   "card": "gfx803",
+   "what": "fp16 pair into fp32, accumulating into vdst",
+   "pseudo": "V_DOT2C_F32_F16",
+   "feature": "FeatureDot5Insts",
+   "builtin": null,
+   "available": "no",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_dot2c_f32_f16"
+   ],
+   "ai_ml": "Same arithmetic as dot2 with the accumulator as the destination operand: one fewer register moved per step in a long K loop. Not reachable as a builtin; the compiler has to pick it."
+  },
+  {
+   "id": "dot2c_f32_f16",
+   "card": "gfx1031",
+   "what": "fp16 pair into fp32, accumulating into vdst",
+   "pseudo": "V_DOT2C_F32_F16",
+   "feature": "FeatureDot5Insts",
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_dot2c_f32_f16"
+   ],
+   "ai_ml": "Same arithmetic as dot2 with the accumulator as the destination operand: one fewer register moved per step in a long K loop. Not reachable as a builtin; the compiler has to pick it."
+  },
+  {
+   "id": "dot4c_i32_i8",
+   "card": "gfx803",
+   "what": "int8 quad accumulating into vdst",
+   "pseudo": "V_DOT4C_I32_I8",
+   "feature": "FeatureDot6Insts",
+   "builtin": null,
+   "available": "no",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_dot4c_i32_i8"
+   ],
+   "ai_ml": "The same trick for int8: saves the accumulator move in the inner loop. Compiler-selected."
+  },
+  {
+   "id": "dot4c_i32_i8",
+   "card": "gfx1031",
+   "what": "int8 quad accumulating into vdst",
+   "pseudo": "V_DOT4C_I32_I8",
+   "feature": "FeatureDot6Insts",
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_dot4c_i32_i8"
+   ],
+   "ai_ml": "The same trick for int8: saves the accumulator move in the inner loop. Compiler-selected."
+  },
+  {
+   "id": "msad_u8",
+   "card": "gfx803",
+   "what": "masked sum of absolute differences over four bytes",
+   "pseudo": "V_MSAD_U8",
+   "feature": "FeatureMsadInsts",
+   "builtin": "__builtin_amdgcn_msad_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_msad_u8"
+   ],
+   "ai_ml": "A masked SAD is a distance with per-byte keep/drop, i.e. a sparse or block-sparse similarity in one instruction. Present on both cards and used by neither."
+  },
+  {
+   "id": "msad_u8",
+   "card": "gfx1031",
+   "what": "masked sum of absolute differences over four bytes",
+   "pseudo": "V_MSAD_U8",
+   "feature": "FeatureMsadInsts",
+   "builtin": "__builtin_amdgcn_msad_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_msad_u8"
+   ],
+   "ai_ml": "A masked SAD is a distance with per-byte keep/drop, i.e. a sparse or block-sparse similarity in one instruction. Present on both cards and used by neither."
+  },
+  {
+   "id": "mqsad_u32_u8",
+   "card": "gfx803",
+   "what": "quad masked SAD, four bytes into a dword accumulator",
+   "pseudo": "V_MQSAD_U32_U8",
+   "feature": "FeatureMqsadInsts",
+   "builtin": "__builtin_amdgcn_mqsad_u32_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_mqsad_u32_u8"
+   ],
+   "ai_ml": "Four byte distances accumulated without a widen step: the cheapest exact int8 L1 distance the ISA offers, for retrieval and PQ codebooks."
+  },
+  {
+   "id": "mqsad_u32_u8",
+   "card": "gfx1031",
+   "what": "quad masked SAD, four bytes into a dword accumulator",
+   "pseudo": "V_MQSAD_U32_U8",
+   "feature": "FeatureMqsadInsts",
+   "builtin": "__builtin_amdgcn_mqsad_u32_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_mqsad_u32_u8"
+   ],
+   "ai_ml": "Four byte distances accumulated without a widen step: the cheapest exact int8 L1 distance the ISA offers, for retrieval and PQ codebooks."
+  },
+  {
+   "id": "qsad_pk_u16_u8",
+   "card": "gfx803",
+   "what": "SAD of a quad against a dword, packed into u16",
+   "pseudo": "V_QSAD_PK_U16_U8",
+   "feature": "FeatureQsadInsts",
+   "builtin": "__builtin_amdgcn_qsad_pk_u16_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_qsad_pk_u16_u8"
+   ],
+   "ai_ml": "Two 16-bit partial sums per instruction, which is what a distance over 8 bytes wants."
+  },
+  {
+   "id": "qsad_pk_u16_u8",
+   "card": "gfx1031",
+   "what": "SAD of a quad against a dword, packed into u16",
+   "pseudo": "V_QSAD_PK_U16_U8",
+   "feature": "FeatureQsadInsts",
+   "builtin": "__builtin_amdgcn_qsad_pk_u16_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_qsad_pk_u16_u8"
+   ],
+   "ai_ml": "Two 16-bit partial sums per instruction, which is what a distance over 8 bytes wants."
+  },
+  {
+   "id": "mqsad_pk",
+   "card": "gfx803",
+   "what": "masked quad SAD, packed pair accumulator",
+   "pseudo": "V_MQSAD_PK_U16_U8",
+   "feature": "FeatureMqsadPkInsts",
+   "builtin": "__builtin_amdgcn_mqsad_pk_u16_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_mqsad_pk_u16_u8"
+   ],
+   "ai_ml": "Masked and packed at once: sparse distance at two partial sums per instruction."
+  },
+  {
+   "id": "mqsad_pk",
+   "card": "gfx1031",
+   "what": "masked quad SAD, packed pair accumulator",
+   "pseudo": "V_MQSAD_PK_U16_U8",
+   "feature": "FeatureMqsadPkInsts",
+   "builtin": "__builtin_amdgcn_mqsad_pk_u16_u8",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_mqsad_pk_u16_u8"
+   ],
+   "ai_ml": "Masked and packed at once: sparse distance at two partial sums per instruction."
+  },
+  {
+   "id": "add3_u32",
+   "card": "gfx803",
+   "what": "a + b + c in one instruction",
+   "pseudo": "V_ADD3_U32",
+   "feature": "FeatureDLInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_add3_u32"
+   ],
+   "ai_ml": "Index and offset arithmetic: three-term address sums and nibble unpack chains fold into one VALU slot, which is register pressure and issue slots in the dequant path."
+  },
+  {
+   "id": "add3_u32",
+   "card": "gfx1031",
+   "what": "a + b + c in one instruction",
+   "pseudo": "V_ADD3_U32",
+   "feature": "FeatureDLInsts",
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_add3_u32"
+   ],
+   "ai_ml": "Index and offset arithmetic: three-term address sums and nibble unpack chains fold into one VALU slot, which is register pressure and issue slots in the dequant path."
+  },
+  {
+   "id": "lshl_add_u32",
+   "card": "gfx803",
+   "what": "a << b + c in one instruction",
+   "pseudo": "V_LSHL_ADD_U32",
+   "feature": "FeatureDLInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_lshl_add_u32"
+   ],
+   "ai_ml": "The address-of-element form: `base + (k << 2)` in one instruction, which is what every indexing expression in a tiled kernel lowers to."
+  },
+  {
+   "id": "lshl_add_u32",
+   "card": "gfx1031",
+   "what": "a << b + c in one instruction",
+   "pseudo": "V_LSHL_ADD_U32",
+   "feature": "FeatureDLInsts",
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_lshl_add_u32"
+   ],
+   "ai_ml": "The address-of-element form: `base + (k << 2)` in one instruction, which is what every indexing expression in a tiled kernel lowers to."
+  },
+  {
+   "id": "and_or_b32",
+   "card": "gfx803",
+   "what": "a & b | c in one instruction",
+   "pseudo": "V_AND_OR_B32",
+   "feature": "FeatureDLInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_and_or_b32"
+   ],
+   "ai_ml": "Nibble and byte repacking in one slot instead of three; the repack in polaris_gemv.hpp is the kind of chain this collapses."
+  },
+  {
+   "id": "and_or_b32",
+   "card": "gfx1031",
+   "what": "a & b | c in one instruction",
+   "pseudo": "V_AND_OR_B32",
+   "feature": "FeatureDLInsts",
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_and_or_b32"
+   ],
+   "ai_ml": "Nibble and byte repacking in one slot instead of three; the repack in polaris_gemv.hpp is the kind of chain this collapses."
+  },
+  {
+   "id": "perm_b32",
+   "card": "gfx803",
+   "what": "byte permute across two dwords",
+   "pseudo": "V_PERM_B32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_perm",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_perm"
+   ],
+   "ai_ml": "Any byte-level shuffle of eight bytes in one instruction, with optional sign extension: replaces the shift/or chains used for nibble unpacking and for widening int4 to int8."
+  },
+  {
+   "id": "perm_b32",
+   "card": "gfx1031",
+   "what": "byte permute across two dwords",
+   "pseudo": "V_PERM_B32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_perm",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_perm"
+   ],
+   "ai_ml": "Any byte-level shuffle of eight bytes in one instruction, with optional sign extension: replaces the shift/or chains used for nibble unpacking and for widening int4 to int8."
+  },
+  {
+   "id": "alignbit",
+   "card": "gfx803",
+   "what": "funnel shift across two dwords",
+   "pseudo": "V_ALIGNBIT_B32",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_alignbit_b32"
+   ],
+   "ai_ml": "Bit-granular sliding window: one instruction for the bit packings that ternary and 5-bit formats need, where a shift/or pair is what gets compiled today."
+  },
+  {
+   "id": "alignbit",
+   "card": "gfx1031",
+   "what": "funnel shift across two dwords",
+   "pseudo": "V_ALIGNBIT_B32",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_alignbit_b32"
+   ],
+   "ai_ml": "Bit-granular sliding window: one instruction for the bit packings that ternary and 5-bit formats need, where a shift/or pair is what gets compiled today."
+  },
+  {
+   "id": "pknorm_u16",
+   "card": "gfx803",
+   "what": "two floats to two normalised u16",
+   "pseudo": "V_CVT_PKNORM_U16_F32",
+   "feature": "FeatureCvtPkNormVOP2Insts",
+   "builtin": "__builtin_amdgcn_cvt_pknorm_u16",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_cvt_pknorm_u16"
+   ],
+   "ai_ml": "Pack-and-scale in one instruction: the int16 quantiser (the rung `dot2_i16` consumes) needs exactly this, twice per dword."
+  },
+  {
+   "id": "pknorm_u16",
+   "card": "gfx1031",
+   "what": "two floats to two normalised u16",
+   "pseudo": "V_CVT_PKNORM_U16_F32",
+   "feature": "FeatureCvtPkNormVOP2Insts",
+   "builtin": "__builtin_amdgcn_cvt_pknorm_u16",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_cvt_pknorm_u16"
+   ],
+   "ai_ml": "Pack-and-scale in one instruction: the int16 quantiser (the rung `dot2_i16` consumes) needs exactly this, twice per dword."
+  },
+  {
+   "id": "pk_u8_f32",
+   "card": "gfx803",
+   "what": "float to u8 at a byte offset of a dword",
+   "pseudo": "V_CVT_PK_U8_F32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_cvt_pk_u8_f32",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_cvt_pk_u8_f32"
+   ],
+   "ai_ml": "Scatter one quantised byte into a word without a read-modify-write: the int8 quantiser's packing step, done by the VALU instead of by four shifts and ORs."
+  },
+  {
+   "id": "pk_u8_f32",
+   "card": "gfx1031",
+   "what": "float to u8 at a byte offset of a dword",
+   "pseudo": "V_CVT_PK_U8_F32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_cvt_pk_u8_f32",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_cvt_pk_u8_f32"
+   ],
+   "ai_ml": "Scatter one quantised byte into a word without a read-modify-write: the int8 quantiser's packing step, done by the VALU instead of by four shifts and ORs."
+  },
+  {
+   "id": "pkrtz",
+   "card": "gfx803",
+   "what": "two floats to two fp16, round toward zero",
+   "pseudo": "V_CVT_PKRTZ_F16_F32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_cvt_pkrtz",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_cvt_pkrtz"
+   ],
+   "ai_ml": "The same for fp16: two halves per instruction, which is the conversion the fp16 codec does element by element today."
+  },
+  {
+   "id": "pkrtz",
+   "card": "gfx1031",
+   "what": "two floats to two fp16, round toward zero",
+   "pseudo": "V_CVT_PKRTZ_F16_F32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_cvt_pkrtz",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_cvt_pkrtz"
+   ],
+   "ai_ml": "The same for fp16: two halves per instruction, which is the conversion the fp16 codec does element by element today."
+  },
+  {
+   "id": "bpermute",
+   "card": "gfx803",
+   "what": "arbitrary cross-lane byte permute through LDS",
+   "pseudo": "DS_BPERMUTE_B32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_ds_bpermute",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_ds_bpermute"
+   ],
+   "ai_ml": "A cross-lane exchange that is not a wave intrinsic: legal on both widths, so it moves lane data without the width assumption `tools/wave_audit.py` refuses."
+  },
+  {
+   "id": "bpermute",
+   "card": "gfx1031",
+   "what": "arbitrary cross-lane byte permute through LDS",
+   "pseudo": "DS_BPERMUTE_B32",
+   "feature": null,
+   "builtin": "__builtin_amdgcn_ds_bpermute",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_ds_bpermute"
+   ],
+   "ai_ml": "A cross-lane exchange that is not a wave intrinsic: legal on both widths, so it moves lane data without the width assumption `tools/wave_audit.py` refuses."
+  },
+  {
+   "id": "ds_read_b128",
+   "card": "gfx803",
+   "what": "128-bit LDS read",
+   "pseudo": "DS_READ_B128",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "ds_read_b128"
+   ],
+   "ai_ml": "Four dwords per LDS access: a quarter of the instructions in a staged tile, at the cost of a 128-bit alignment contract on the staging array."
+  },
+  {
+   "id": "ds_read_b128",
+   "card": "gfx1031",
+   "what": "128-bit LDS read",
+   "pseudo": "DS_READ_B128",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "ds_read_b128"
+   ],
+   "ai_ml": "Four dwords per LDS access: a quarter of the instructions in a staged tile, at the cost of a 128-bit alignment contract on the staging array."
+  },
+  {
+   "id": "memrealtime",
+   "card": "gfx803",
+   "what": "the GPU's real-time clock, readable in a kernel",
+   "pseudo": "S_MEMREALTIME",
+   "feature": "FeatureSMemRealTime",
+   "builtin": "__builtin_amdgcn_s_memrealtime",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_s_memrealtime"
+   ],
+   "ai_ml": "Not an AI feature: it is the facility that would let a kernel time itself on the target machine, which is the measurement this project currently cannot take."
+  },
+  {
+   "id": "memrealtime",
+   "card": "gfx1031",
+   "what": "the GPU's real-time clock, readable in a kernel",
+   "pseudo": "S_MEMREALTIME",
+   "feature": "FeatureSMemRealTime",
+   "builtin": "__builtin_amdgcn_s_memrealtime",
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "__builtin_amdgcn_s_memrealtime"
+   ],
+   "ai_ml": "Not an AI feature: it is the facility that would let a kernel time itself on the target machine, which is the measurement this project currently cannot take."
+  },
+  {
+   "id": "mad_u32_u24",
+   "card": "gfx803",
+   "what": "24-bit multiply-add",
+   "pseudo": "V_MAD_U32_U24",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_mad_i32_i24"
+   ],
+   "ai_ml": "Two 24-bit products per instruction; on the 580 the int4 dot is the kind of arithmetic LLVM lowers onto it.",
+   "note": "No primitive here requests it: the int4 path is written as plain multiplies and the compiler is free to pick `v_mad_i32_i24`. `used` would be a claim about the generated code, which nothing in this repository can see."
+  },
+  {
+   "id": "mad_u32_u24",
+   "card": "gfx1031",
+   "what": "24-bit multiply-add",
+   "pseudo": "V_MAD_U32_U24",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "v_mad_i32_i24"
+   ],
+   "ai_ml": "Two 24-bit products per instruction; on the 580 the int4 dot is the kind of arithmetic LLVM lowers onto it.",
+   "note": "No primitive here requests it: the int4 path is written as plain multiplies and the compiler is free to pick `v_mad_i32_i24`. `used` would be a claim about the generated code, which nothing in this repository can see."
+  },
+  {
+   "id": "bcnt_u32_b32",
+   "card": "gfx803",
+   "what": "popcount accumulate",
+   "pseudo": "V_BCNT_U32_B32",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_popcount32",
+    "v_bcnt_u32_b32"
+   ],
+   "ai_ml": "The binary/ternary dot: 32 products per instruction when the weights are bits."
+  },
+  {
+   "id": "bcnt_u32_b32",
+   "card": "gfx1031",
+   "what": "popcount accumulate",
+   "pseudo": "V_BCNT_U32_B32",
+   "feature": null,
+   "builtin": null,
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_popcount32",
+    "v_bcnt_u32_b32"
+   ],
+   "ai_ml": "The binary/ternary dot: 32 products per instruction when the weights are bits."
+  },
+  {
+   "id": "sad_u8",
+   "card": "gfx803",
+   "what": "sum of absolute differences over four bytes",
+   "pseudo": "V_SAD_U8",
+   "feature": "FeatureSadInsts",
+   "builtin": "__builtin_amdgcn_sad_u8",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_sad_u8x4"
+   ],
+   "ai_ml": "An exact unsigned distance with no multiply: retrieval, and the K-quant scale search."
+  },
+  {
+   "id": "sad_u8",
+   "card": "gfx1031",
+   "what": "sum of absolute differences over four bytes",
+   "pseudo": "V_SAD_U8",
+   "feature": "FeatureSadInsts",
+   "builtin": "__builtin_amdgcn_sad_u8",
+   "available": "yes",
+   "repo": "used",
+   "repo_patterns": [
+    "pi_sad_u8x4"
+   ],
+   "ai_ml": "An exact unsigned distance with no multiply: retrieval, and the K-quant scale search."
+  },
+  {
+   "id": "packed_f16",
+   "card": "gfx803",
+   "what": "two fp16 FMAs per instruction",
+   "pseudo": "V_PK_FMA_F16",
+   "feature": "FeatureVOP3PInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "unused",
+   "repo_patterns": [
+    "piVop3p"
+   ],
+   "ai_ml": "RDNA2's fp16 is 2x fp32 per lane for add/mul/fma. The dot rungs use fp16 only through `v_dot2_f32_f16`; elementwise fp16 math (norms, softmax masks) is unwritten."
+  },
+  {
+   "id": "packed_f16",
+   "card": "gfx1031",
+   "what": "two fp16 FMAs per instruction",
+   "pseudo": "V_PK_FMA_F16",
+   "feature": "FeatureVOP3PInsts",
+   "builtin": null,
+   "available": "yes",
+   "repo": "unused",
+   "repo_patterns": [
+    "piVop3p"
+   ],
+   "ai_ml": "RDNA2's fp16 is 2x fp32 per lane for add/mul/fma. The dot rungs use fp16 only through `v_dot2_f32_f16`; elementwise fp16 math (norms, softmax masks) is unwritten."
+  },
+  {
+   "id": "dot8_mixed",
+   "card": "gfx803",
+   "what": "mixed-sign int4 x int8 dot",
+   "pseudo": "V_DOT4_I32_IU8",
+   "feature": "FeatureDot8Insts",
+   "builtin": "__builtin_amdgcn_sudot4",
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_sudot4"
+   ],
+   "ai_ml": "Absent on both cards, which is why the int4 path widens nibbles to bytes and issues two dot4s instead of one mixed dot."
+  },
+  {
+   "id": "dot8_mixed",
+   "card": "gfx1031",
+   "what": "mixed-sign int4 x int8 dot",
+   "pseudo": "V_DOT4_I32_IU8",
+   "feature": "FeatureDot8Insts",
+   "builtin": "__builtin_amdgcn_sudot4",
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_sudot4"
+   ],
+   "ai_ml": "Absent on both cards, which is why the int4 path widens nibbles to bytes and issues two dot4s instead of one mixed dot."
+  },
+  {
+   "id": "dot9_bf16",
+   "card": "gfx803",
+   "what": "bf16 pair accumulate",
+   "pseudo": "V_DOT2_BF16_BF16",
+   "feature": "FeatureDot9Insts",
+   "builtin": "__builtin_amdgcn_fdot2_bf16_bf16",
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_fdot2_bf16_bf16"
+   ],
+   "ai_ml": "No bf16 dot anywhere on either card: bf16 storage is possible, bf16 arithmetic has to be emulated or avoided."
+  },
+  {
+   "id": "dot9_bf16",
+   "card": "gfx1031",
+   "what": "bf16 pair accumulate",
+   "pseudo": "V_DOT2_BF16_BF16",
+   "feature": "FeatureDot9Insts",
+   "builtin": "__builtin_amdgcn_fdot2_bf16_bf16",
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_fdot2_bf16_bf16"
+   ],
+   "ai_ml": "No bf16 dot anywhere on either card: bf16 storage is possible, bf16 arithmetic has to be emulated or avoided."
+  },
+  {
+   "id": "dot12_bf16_f32",
+   "card": "gfx803",
+   "what": "bf16 pair into fp32",
+   "pseudo": "V_DOT2_F32_BF16",
+   "feature": "FeatureDot12Insts",
+   "builtin": "__builtin_amdgcn_fdot2_f32_bf16",
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_fdot2_f32_bf16"
+   ],
+   "ai_ml": "The accumulating bf16 dot is gfx11+, so bf16 inference on these cards is a dequantise to fp32/fp16 followed by the fp16 or int8 rung."
+  },
+  {
+   "id": "dot12_bf16_f32",
+   "card": "gfx1031",
+   "what": "bf16 pair into fp32",
+   "pseudo": "V_DOT2_F32_BF16",
+   "feature": "FeatureDot12Insts",
+   "builtin": "__builtin_amdgcn_fdot2_f32_bf16",
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_fdot2_f32_bf16"
+   ],
+   "ai_ml": "The accumulating bf16 dot is gfx11+, so bf16 inference on these cards is a dequantise to fp32/fp16 followed by the fp16 or int8 rung."
+  },
+  {
+   "id": "dot11_fp8",
+   "card": "gfx803",
+   "what": "fp8 quads (e4m3/e5m2)",
+   "pseudo": "V_DOT4_F32_FP8_FP8",
+   "feature": "FeatureDot11Insts",
+   "builtin": null,
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "dot4_f32_fp8"
+   ],
+   "ai_ml": "No fp8 dot: Q8-style formats have to land in int8 or be dequantised. This is the single biggest capability gap relative to RDNA3/4 for LLM inference."
+  },
+  {
+   "id": "dot11_fp8",
+   "card": "gfx1031",
+   "what": "fp8 quads (e4m3/e5m2)",
+   "pseudo": "V_DOT4_F32_FP8_FP8",
+   "feature": "FeatureDot11Insts",
+   "builtin": null,
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "dot4_f32_fp8"
+   ],
+   "ai_ml": "No fp8 dot: Q8-style formats have to land in int8 or be dequantised. This is the single biggest capability gap relative to RDNA3/4 for LLM inference."
+  },
+  {
+   "id": "mfma",
+   "card": "gfx803",
+   "what": "CDNA matrix cores",
+   "pseudo": "V_MFMA_F32_16X16X4F32",
+   "feature": "FeatureMAIInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_mfma"
+   ],
+   "ai_ml": "No matrix cores, which is the premise of this whole fallback: every rung is VALU."
+  },
+  {
+   "id": "mfma",
+   "card": "gfx1031",
+   "what": "CDNA matrix cores",
+   "pseudo": "V_MFMA_F32_16X16X4F32",
+   "feature": "FeatureMAIInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_mfma"
+   ],
+   "ai_ml": "No matrix cores, which is the premise of this whole fallback: every rung is VALU."
+  },
+  {
+   "id": "wmma",
+   "card": "gfx803",
+   "what": "RDNA3 wave-matrix cores",
+   "pseudo": "V_WMMA_F32_16X16X16_F16",
+   "feature": "FeatureWMMA256bInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_wmma"
+   ],
+   "ai_ml": "No WMMA on RDNA2 either; `compat/rocmlite/wmma.hpp` provides the algorithmic shape shim over VALU instead."
+  },
+  {
+   "id": "wmma",
+   "card": "gfx1031",
+   "what": "RDNA3 wave-matrix cores",
+   "pseudo": "V_WMMA_F32_16X16X16_F16",
+   "feature": "FeatureWMMA256bInsts",
+   "builtin": null,
+   "available": "no",
+   "repo": "absent",
+   "repo_patterns": [
+    "__builtin_amdgcn_wmma"
+   ],
+   "ai_ml": "No WMMA on RDNA2 either; `compat/rocmlite/wmma.hpp` provides the algorithmic shape shim over VALU instead."
+  }
+ ]
+}

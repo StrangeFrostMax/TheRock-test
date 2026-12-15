@@ -1,0 +1,2448 @@
+{
+ "about": "ISA facts for gfx803 (GCN4, Polaris) and gfx1031 (RDNA2, Navi 22), transcribed from an LLVM checkout so that tools/isa_inventory.py can derive which instructions and features each card has without a GPU, a compiler or an internet connection.",
+ "provenance": {
+  "repository": "llvm/llvm-project",
+  "commit": "5141d68050960d83addb945e08b3408fe1f1a1ca",
+  "how": "gh api repos/llvm/llvm-project/contents/<path>?ref=<commit> | base64 -d",
+  "note": [
+   "The feature sets are the compiler's model of the ISA, not the ISA itself.",
+   "A feature missing from a set means LLVM will not assemble the instruction for",
+   "that target; it does not by itself prove the silicon cannot do it. Rows that",
+   "hit that distinction say so in `note`."
+  ]
+ },
+ "files": [
+  {
+   "path": "llvm/lib/Target/AMDGPU/GCNFeatures.td",
+   "sha256": "5d3f1992729c17fa92e19b4c117dd7ec19cde2c852db6ae2d2b160596a17f218"
+  },
+  {
+   "path": "llvm/lib/Target/AMDGPU/VOP1Instructions.td",
+   "sha256": "8210478f993b2662ea61773abd887b075178a4121c53078bd3ea42cf1e266aa7"
+  },
+  {
+   "path": "llvm/lib/Target/AMDGPU/VOP2Instructions.td",
+   "sha256": "4aec5ea43ff79645776bf959322ac6aa70a2ffc30200bbf7abf03a69caa9d25c"
+  },
+  {
+   "path": "llvm/lib/Target/AMDGPU/VOP3Instructions.td",
+   "sha256": "1e0ff244a1a6b2e8ec49734bfef0b50c1234078f948a52f3828efba431270117"
+  },
+  {
+   "path": "llvm/lib/Target/AMDGPU/VOP3PInstructions.td",
+   "sha256": "9e2a814977172bc7030b192199f5f5380912a8940625f00cdff803a6332ee90e"
+  },
+  {
+   "path": "llvm/lib/Target/AMDGPU/DSInstructions.td",
+   "sha256": "b04d4cf296ae2b4101a94781b959e2674260770f2993e5e914bef22df449c71d"
+  },
+  {
+   "path": "llvm/lib/Target/AMDGPU/SMInstructions.td",
+   "sha256": "62f044d1dba4037de59e61cc033ead49968fba6293ae8e76f42c114d5f7e30a5"
+  },
+  {
+   "path": "llvm/include/llvm/IR/IntrinsicsAMDGPU.td",
+   "sha256": "2c51e89af1200ada0100839bdd144db6c2d083df7d85b4a3afa3297733d51c30"
+  }
+ ],
+ "features": {
+  "FeatureMadMixInsts": {
+   "token": "mad-mix-insts",
+   "description": "Has v_mad_mix_f32, v_mad_mixlo_f16, v_mad_mixhi_f16 instructions"
+  },
+  "FeatureFoo": {
+   "token": "foo",
+   "description": "desc"
+  },
+  "FeatureBar": {
+   "token": "bar",
+   "description": "desc"
+  },
+  "FeatureFastFMAF32": {
+   "token": "fast-fmaf",
+   "description": "Assuming f32 fma is at least as fast as mul + add"
+  },
+  "FeatureFastDenormalF32": {
+   "token": "fast-denormal-f32",
+   "description": "Enabling denormals does not cause f32 instructions to run at f64 rates"
+  },
+  "FeatureMIMG_R128": {
+   "token": "mimg-r128",
+   "description": "Support 128-bit texture resources"
+  },
+  "FeatureHalfRate64Ops": {
+   "token": "half-rate-64-ops",
+   "description": "Most fp64 instructions are half rate instead of quarter"
+  },
+  "FeatureFullRate64Ops": {
+   "token": "full-rate-64-ops",
+   "description": "Most fp64 instructions are full rate"
+  },
+  "FeatureCrossWaveVALUCoexecution": {
+   "token": "cross-wave-valu-coexecution",
+   "description": "VALU instructions of two waves can co-execute on a SIMD"
+  },
+  "FeatureCrossWaveVALUCoexec64BitAndMul32": {
+   "token": "cross-wave-valu-coexec-64bit-and-mul32",
+   "description": "VALU instructions with 64-bit operands and 32-bit integer multiplies can co-execute across waves"
+  },
+  "FeatureFlatAddressSpace": {
+   "token": "flat-address-space",
+   "description": "Support flat address space"
+  },
+  "FeatureFlatInstOffsets": {
+   "token": "flat-inst-offsets",
+   "description": "Flat instructions have immediate offset addressing mode"
+  },
+  "FeatureFlatGlobalInsts": {
+   "token": "flat-global-insts",
+   "description": "Have global_* flat memory instructions"
+  },
+  "FeatureFlatScratchInsts": {
+   "token": "flat-scratch-insts",
+   "description": "Have scratch_* flat memory instructions"
+  },
+  "FeatureScalarFlatScratchInsts": {
+   "token": "scalar-flat-scratch-insts",
+   "description": "Have s_scratch_* flat memory instructions"
+  },
+  "FeatureFlatGVSMode": {
+   "token": "flat-gvs-mode",
+   "description": "Have GVS addressing mode with flat_* instructions"
+  },
+  "FeatureScaleOffset": {
+   "token": "scale-offset",
+   "description": "Scalar and global loads support scale_offset bit."
+  },
+  "FeatureAddNoCarryInsts": {
+   "token": "add-no-carry-insts",
+   "description": "Have VALU add/sub instructions without carry out"
+  },
+  "FeatureUnalignedBufferAccess": {
+   "token": "unaligned-buffer-access",
+   "description": "Hardware supports unaligned global loads and stores"
+  },
+  "FeatureTrapHandler": {
+   "token": "trap-handler",
+   "description": "Trap handler support"
+  },
+  "FeatureUnalignedScratchAccess": {
+   "token": "unaligned-scratch-access",
+   "description": "Support unaligned scratch loads and stores"
+  },
+  "FeatureUnalignedDSAccess": {
+   "token": "unaligned-ds-access",
+   "description": "Hardware supports unaligned local and region loads and stores"
+  },
+  "FeatureDX10ClampAndIEEEMode": {
+   "token": "dx10-clamp-and-ieee-mode",
+   "description": "Target has DX10_CLAMP and IEEE_MODE kernel descriptor bits"
+  },
+  "FeatureApertureRegs": {
+   "token": "aperture-regs",
+   "description": "Has Memory Aperture Base and Size Registers"
+  },
+  "FeatureGetDoorbellID": {
+   "token": "get-doorbell-id",
+   "description": "Supports reading the doorbell ID through S_GETREG"
+  },
+  "FeatureAGPRAlloc": {
+   "token": "agpr-alloc",
+   "description": "Supports allocation of AGPRs"
+  },
+  "FeatureFmaMixInsts": {
+   "token": "fma-mix-insts",
+   "description": "Has v_fma_mix_f32, v_fma_mixlo_f16, v_fma_mixhi_f16 instructions"
+  },
+  "FeatureFmaMixBF16Insts": {
+   "token": "fma-mix-bf16-insts",
+   "description": "Has v_fma_mix_f32_bf16, v_fma_mixlo_bf16, v_fma_mixhi_bf16 instructions"
+  },
+  "FeatureFmaLegacy32Insts": {
+   "token": "fma-legacy32-insts",
+   "description": "Has single-precision legacy FMA instructions"
+  },
+  "FeatureIEEEMinimumMaximumInsts": {
+   "token": "ieee-minimum-maximum-insts",
+   "description": "Has v_minimum/maximum_f16/f32/f64, v_minimummaximum/maximumminimum_f16/f32,"
+  },
+  "FeatureSALUMinimumMaximumInsts": {
+   "token": "salu-minimum-maximum-insts",
+   "description": "Has s_minimum/maximum_f16/f32 instructions"
+  },
+  "FeatureMinimum3Maximum3F32": {
+   "token": "minimum3-maximum3-f32",
+   "description": "Has v_minimum3_f32 and v_maximum3_f32 instructions"
+  },
+  "FeatureMinimum3Maximum3F16": {
+   "token": "minimum3-maximum3-f16",
+   "description": "Has v_minimum3_f16 and v_maximum3_f16 instructions"
+  },
+  "FeatureMin3Max3PKF16": {
+   "token": "min3-max3-pkf16",
+   "description": "Has v_pk_min3_num_f16 and v_pk_max3_num_f16 instructions"
+  },
+  "FeatureMinimum3Maximum3PKF16": {
+   "token": "minimum3-maximum3-pkf16",
+   "description": "Has v_pk_minimum3_f16 and v_pk_maximum3_f16 instructions"
+  },
+  "FeatureXNACKOnOffModes": {
+   "token": "xnack-on-off-modes",
+   "description": "Target supports XNACK on/off modes"
+  },
+  "FeatureSupportsWGP": {
+   "token": "supports-wgp",
+   "description": "Hardware supports WGP mode"
+  },
+  "FeatureSGPRInitBug": {
+   "token": "sgpr-init-bug",
+   "description": "VI SGPR initialization bug requiring a fixed SGPR allocation size"
+  },
+  "FeatureLDSMisalignedBug": {
+   "token": "lds-misaligned-bug",
+   "description": "Some GFX10 bug with multi-dword LDS and flat access that is not naturally aligned in WGP mode"
+  },
+  "FeatureHalfAddressablePhysicalLocalMemory": {
+   "token": "half-addressable-physical-local-memory",
+   "description": "A work-group can address only half of the physical LDS block"
+  },
+  "FeatureMFMAInlineLiteralBug": {
+   "token": "mfma-inline-literal-bug",
+   "description": "MFMA cannot use inline literal as SrcC"
+  },
+  "FeatureVcmpxPermlaneHazard": {
+   "token": "vcmpx-permlane-hazard",
+   "description": "TODO: describe me"
+  },
+  "FeatureVMEMtoScalarWriteHazard": {
+   "token": "vmem-to-scalar-write-hazard",
+   "description": "VMEM instruction followed by scalar writing to EXEC mask, M0 or SGPR leads to incorrect execution."
+  },
+  "FeatureSMEMtoVectorWriteHazard": {
+   "token": "smem-to-vector-write-hazard",
+   "description": "s_load_dword followed by v_cmp page faults"
+  },
+  "FeatureInstFwdPrefetchBug": {
+   "token": "inst-fwd-prefetch-bug",
+   "description": "S_INST_PREFETCH instruction causes shader to hang"
+  },
+  "FeatureVmemPrefInsts": {
+   "token": "vmem-pref-insts",
+   "description": "Has flat_prefect_b8 and global_prefetch_b8 instructions"
+  },
+  "FeatureSmemPrefetchInsts": {
+   "token": "smem-prefetch-insts",
+   "description": "Has s_prefetch_inst, s_prefetch_inst_pc_rel, s_prefetch_data and s_prefetch_data_pc_rel instructions"
+  },
+  "FeatureSafeSmemPrefetch": {
+   "token": "safe-smem-prefetch",
+   "description": "SMEM prefetches do not fail on illegal address"
+  },
+  "FeatureSafeCUPrefetch": {
+   "token": "safe-cu-prefetch",
+   "description": "VMEM CU scope prefetches do not fail on illegal address"
+  },
+  "FeatureVcmpxExecWARHazard": {
+   "token": "vcmpx-exec-war-hazard",
+   "description": "V_CMPX WAR hazard on EXEC (V_CMPX issue ONLY)"
+  },
+  "FeatureLdsBranchVmemWARHazard": {
+   "token": "lds-branch-vmem-war-hazard",
+   "description": "Switching between LDS and VMEM-tex not waiting VM_VSRC=0"
+  },
+  "FeatureNSAtoVMEMBug": {
+   "token": "nsa-to-vmem-bug",
+   "description": "MIMG-NSA followed by VMEM fail if EXEC_LO or EXEC_HI equals zero"
+  },
+  "FeatureNSAClauseBug": {
+   "token": "nsa-clause-bug",
+   "description": "MIMG-NSA in a hard clause has unpredictable results on GFX10.1"
+  },
+  "FeatureMixedLoadStoreClauses": {
+   "token": "mixed-load-store-clauses",
+   "description": "Loads, stores and atomics of the same memory class share one S_CLAUSE type"
+  },
+  "FeatureFlatSegmentOffsetBug": {
+   "token": "flat-segment-offset-bug",
+   "description": "GFX10 bug where inst_offset is ignored when flat instructions access global memory"
+  },
+  "FeatureNegativeScratchOffsetBug": {
+   "token": "negative-scratch-offset-bug",
+   "description": "Negative immediate offsets in scratch instructions with an SGPR offset page fault on GFX9"
+  },
+  "FeatureNegativeUnalignedScratchOffsetBug": {
+   "token": "negative-unaligned-scratch-offset-bug",
+   "description": "Scratch instructions with a VGPR offset and a negative immediate offset that"
+  },
+  "FeatureOffset3fBug": {
+   "token": "offset-3f-bug",
+   "description": "Branch offset of 3f hardware bug"
+  },
+  "FeatureImageStoreD16Bug": {
+   "token": "image-store-d16-bug",
+   "description": "Image Store D16 hardware bug"
+  },
+  "FeatureImageGather4D16Bug": {
+   "token": "image-gather4-d16-bug",
+   "description": "Image Gather4 D16 hardware bug"
+  },
+  "FeatureGCN3Encoding": {
+   "token": "gcn3-encoding",
+   "description": "Encoding format for VI"
+  },
+  "FeatureCIInsts": {
+   "token": "ci-insts",
+   "description": "Additional instructions for CI+"
+  },
+  "FeatureGFX8Insts": {
+   "token": "gfx8-insts",
+   "description": "Additional instructions for GFX8+"
+  },
+  "FeatureGFX9Insts": {
+   "token": "gfx9-insts",
+   "description": "Additional instructions for GFX9+"
+  },
+  "FeatureGFX90AInsts": {
+   "token": "gfx90a-insts",
+   "description": "Additional instructions for GFX90A+"
+  },
+  "FeatureTgSplitSupport": {
+   "token": "tgsplit-support",
+   "description": "Hardware support for threadgroup split execution mode"
+  },
+  "FeatureGFX940Insts": {
+   "token": "gfx940-insts",
+   "description": "Additional instructions for GFX940+"
+  },
+  "FeatureBufferInvInst": {
+   "token": "buffer-inv-inst",
+   "description": "Has buffer_inv instruction"
+  },
+  "FeaturePermlane16Insts": {
+   "token": "permlane16-insts",
+   "description": "Has v_permlane16_b32/v_permlanex16_b32 instructions"
+  },
+  "FeaturePermlane16Swap": {
+   "token": "permlane16-swap",
+   "description": "Has v_permlane16_swap_b32 instructions"
+  },
+  "FeaturePermlane32Swap": {
+   "token": "permlane32-swap",
+   "description": "Has v_permlane32_swap_b32 instructions"
+  },
+  "FeatureFP8ConversionScaleInsts": {
+   "token": "fp8-cvt-scale-insts",
+   "description": "Has fp8 conversion scale instructions"
+  },
+  "FeatureBF8ConversionScaleInsts": {
+   "token": "bf8-cvt-scale-insts",
+   "description": "Has bf8 conversion scale instructions"
+  },
+  "FeatureFP4ConversionScaleInsts": {
+   "token": "fp4-cvt-scale-insts",
+   "description": "Has fp4 conversion scale instructions"
+  },
+  "FeatureFP6BF6ConversionScaleInsts": {
+   "token": "fp6bf6-cvt-scale-insts",
+   "description": "Has fp6 and bf6 conversion scale instructions"
+  },
+  "FeatureF16BF16ToFP6BF6ConversionScaleInsts": {
+   "token": "f16bf16-to-fp6bf6-cvt-scale-insts",
+   "description": "Has f16bf16 to fp6bf6 conversion scale instructions"
+  },
+  "FeatureF32ToFP6BF6ConversionScaleInsts": {
+   "token": "f32-to-fp6bf6-cvt-scale-insts",
+   "description": "Has f32 to fp6bf6 conversion scale instructions"
+  },
+  "FeatureF32ToF16BF16ConversionSRInsts": {
+   "token": "f32-to-f16bf16-cvt-sr-insts",
+   "description": "Has f32 to f16bf16 conversion scale instructions"
+  },
+  "FeatureFP6BF6ToF16BF16F32ConversionScaleInsts": {
+   "token": "fp6bf6-to-f16bf16f32-cvt-scale-insts",
+   "description": "Has fp6bf6 to f16bf16f32 conversion scale instructions"
+  },
+  "FeatureBlock16ConversionScaleInsts": {
+   "token": "block16-cvt-scale-insts",
+   "description": "Has block16 conversion scale instructions"
+  },
+  "FeatureAshrPkInsts": {
+   "token": "ashr-pk-insts",
+   "description": "Has Arithmetic Shift Pack instructions"
+  },
+  "FeatureExclusiveScanInsts": {
+   "token": "exclusive-scan-insts",
+   "description": "Has exclusive scan instructions"
+  },
+  "FeatureCvtPkF16F32Inst": {
+   "token": "cvt-pk-f16-f32-inst",
+   "description": "Has cvt_pk_f16_f32 instruction"
+  },
+  "FeatureCvtSrPkBF16F32Inst": {
+   "token": "cvt-sr-pk-bf16-f32-inst",
+   "description": "Has cvt_sr_pk_bf16_f32 instruction"
+  },
+  "FeatureMcastLoadInsts": {
+   "token": "mcast-load-insts",
+   "description": "Has multicast load instructions"
+  },
+  "FeatureLoadMonitorInsts": {
+   "token": "load-monitor-insts",
+   "description": "Has flat_load_monitor_b* and global_load_monitor_b* instructions"
+  },
+  "FeatureAsyncLoadToLDSInsts": {
+   "token": "async-load-to-lds-insts",
+   "description": "Has global async load to LDS instructions"
+  },
+  "FeatureAsyncStoreFromLDSInsts": {
+   "token": "async-store-from-lds-insts",
+   "description": "Has global async store from LDS instructions"
+  },
+  "FeatureSWakeupImm": {
+   "token": "s-wakeup-imm",
+   "description": "s_wakeup takes an immediate operand"
+  },
+  "FeatureSBarrierLeaveImm": {
+   "token": "s-barrier-leave-imm",
+   "description": "s_barrier_leave takes an immediate operand"
+  },
+  "FeatureMTBUFInsts": {
+   "token": "mtbuf-insts",
+   "description": "Has memory typed buffer instructions."
+  },
+  "FeatureFormattedMUBUFInsts": {
+   "token": "formatted-mubuf-insts",
+   "description": "Has formatted memory untyped buffer instructions."
+  },
+  "FeatureVMovB64Inst": {
+   "token": "v-mov-b64-inst",
+   "description": "Has v_mov_b64 instruction"
+  },
+  "FeatureVMulU64Inst": {
+   "token": "v-mul-u64-inst",
+   "description": "Has v_mul_u64 instruction."
+  },
+  "FeatureGFX950Insts": {
+   "token": "gfx950-insts",
+   "description": "Additional instructions for GFX950+"
+  },
+  "FeatureGFX10Insts": {
+   "token": "gfx10-insts",
+   "description": "Additional instructions for GFX10+"
+  },
+  "FeatureGFX11Insts": {
+   "token": "gfx11-insts",
+   "description": "Additional instructions for GFX11+"
+  },
+  "FeatureGFX12Insts": {
+   "token": "gfx12-insts",
+   "description": "Additional instructions for GFX12+"
+  },
+  "FeatureGFX1250Insts": {
+   "token": "gfx1250-insts",
+   "description": "Additional instructions for GFX1250+"
+  },
+  "FeatureGFX13Insts": {
+   "token": "gfx13-insts",
+   "description": "Additional instructions for GFX13+"
+  },
+  "FeatureGFX10_3Insts": {
+   "token": "gfx10-3-insts",
+   "description": "Additional instructions for GFX10.3"
+  },
+  "FeatureGFX11_7Insts": {
+   "token": "gfx11-7-insts",
+   "description": "Additional instructions for GFX11.7"
+  },
+  "FeatureGFX7GFX8GFX9Insts": {
+   "token": "gfx7-gfx8-gfx9-insts",
+   "description": "Instructions shared in GFX7, GFX8, GFX9"
+  },
+  "FeatureSMemRealTime": {
+   "token": "s-memrealtime",
+   "description": "Has s_memrealtime instruction"
+  },
+  "FeatureInv2PiInlineImm": {
+   "token": "inv-2pi-inline-imm",
+   "description": "Has 1 / (2 * pi) as inline immediate"
+  },
+  "Feature16BitInsts": {
+   "token": "16-bit-insts",
+   "description": "Has i16/f16 instructions"
+  },
+  "FeatureTrue16BitInsts": {
+   "token": "true16",
+   "description": "True 16-bit operand instructions"
+  },
+  "FeatureD16Writes32BitVgpr": {
+   "token": "d16-write-vgpr32",
+   "description": "D16 instructions potentially have 32-bit data dependencies"
+  },
+  "FeatureBF16TransInsts": {
+   "token": "bf16-trans-insts",
+   "description": "Has bf16 transcendental instructions"
+  },
+  "FeatureBF16ConversionInsts": {
+   "token": "bf16-cvt-insts",
+   "description": "Has bf16 conversion instructions"
+  },
+  "FeatureBF16PackedInsts": {
+   "token": "bf16-pk-insts",
+   "description": "Has bf16 packed instructions (fma, add, mul, max, min)"
+  },
+  "FeatureBF16InlineConstFromUpperFP32": {
+   "token": "bf16-from-upper-fp32",
+   "description": "bf16 inline constants are actually selected from upper 16-bits of a fp32"
+  },
+  "FeatureVOP3PInsts": {
+   "token": "vop3p",
+   "description": "Has VOP3P packed instructions"
+  },
+  "FeatureMovrel": {
+   "token": "movrel",
+   "description": "Has v_movrel*_b32 instructions"
+  },
+  "FeatureVGPRIndexMode": {
+   "token": "vgpr-index-mode",
+   "description": "Has VGPR mode register indexing"
+  },
+  "FeatureScalarDwordx3Loads": {
+   "token": "scalar-dwordx3-loads",
+   "description": "Has 96-bit scalar load instructions"
+  },
+  "FeatureScalarStores": {
+   "token": "scalar-stores",
+   "description": "Has store scalar memory instructions"
+  },
+  "FeatureScalarAtomics": {
+   "token": "scalar-atomics",
+   "description": "Has atomic scalar memory instructions"
+  },
+  "FeatureSDWA": {
+   "token": "sdwa",
+   "description": "Support SDWA (Sub-DWORD Addressing) extension"
+  },
+  "FeatureSDWAOmod": {
+   "token": "sdwa-omod",
+   "description": "Support OMod with SDWA (Sub-DWORD Addressing) extension"
+  },
+  "FeatureSDWAScalar": {
+   "token": "sdwa-scalar",
+   "description": "Support scalar register with SDWA (Sub-DWORD Addressing) extension"
+  },
+  "FeatureSDWASdst": {
+   "token": "sdwa-sdst",
+   "description": "Support scalar dst for VOPC with SDWA (Sub-DWORD Addressing) extension"
+  },
+  "FeatureSDWAMac": {
+   "token": "sdwa-mav",
+   "description": "Support v_mac_f32/f16 with SDWA (Sub-DWORD Addressing) extension"
+  },
+  "FeatureSDWAOutModsVOPC": {
+   "token": "sdwa-out-mods-vopc",
+   "description": "Support clamp for VOPC with SDWA (Sub-DWORD Addressing) extension"
+  },
+  "FeatureDPP": {
+   "token": "dpp",
+   "description": "Support DPP (Data Parallel Primitives) extension"
+  },
+  "FeatureDPALU_DPP": {
+   "token": "dpp-64bit",
+   "description": "Support DPP (Data Parallel Primitives) extension in DP ALU"
+  },
+  "FeatureDPPSrc1SGPR": {
+   "token": "dpp-src1-sgpr",
+   "description": "Support SGPR for Src1 of DPP instructions"
+  },
+  "FeatureDPPWavefrontShifts": {
+   "token": "dpp-wavefront-shifts",
+   "description": "Support DPP wave_shl/wave_rol/wave_shr/wave_ror"
+  },
+  "FeatureDPPBroadcasts": {
+   "token": "dpp-row-bcast",
+   "description": "Support DPP row_bcast15/row_bcast31"
+  },
+  "FeaturePackedFP32Ops": {
+   "token": "packed-fp32-ops",
+   "description": "Support packed fp32 instructions"
+  },
+  "FeaturePackedFP32SingleSGPROps": {
+   "token": "packed-fp32-single-sgpr-ops",
+   "description": "Support packed fp32 instructions with SGPR operands propagating low to high 32 bit"
+  },
+  "FeaturePackedFP64SingleSGPROps": {
+   "token": "packed-fp64-single-sgpr-ops",
+   "description": "Support packed fp64 instructions with SGPR operands propagating low to high 64 bit"
+  },
+  "FeaturePackedU64SingleSGPROps": {
+   "token": "packed-u64-single-sgpr-ops",
+   "description": "Support packed uint64 instructions with SGPR operands propagating low to high 64 bit"
+  },
+  "FeatureR128A16": {
+   "token": "r128-a16",
+   "description": "Support gfx9-style A16 for 16-bit coordinates/gradients/lod/clamp/mip image "
+  },
+  "FeatureA16": {
+   "token": "a16",
+   "description": "Support A16 for 16-bit coordinates/gradients/lod/clamp/mip image operands"
+  },
+  "FeatureG16": {
+   "token": "g16",
+   "description": "Support G16 for 16-bit gradient image operands"
+  },
+  "FeatureNSAEncoding": {
+   "token": "nsa-encoding",
+   "description": "Support NSA encoding for image instructions"
+  },
+  "FeaturePartialNSAEncoding": {
+   "token": "partial-nsa-encoding",
+   "description": "Support partial NSA encoding for image instructions"
+  },
+  "FeatureImageInsts": {
+   "token": "image-insts",
+   "description": "Support image instructions"
+  },
+  "FeatureExtendedImageInsts": {
+   "token": "extended-image-insts",
+   "description": "Support mips != 0, lod != 0, gather4, and get_lod"
+  },
+  "FeatureBVHRayTracingInsts": {
+   "token": "bvh-ray-tracing-insts",
+   "description": "Has BVH ray tracing instructions"
+  },
+  "FeatureMSAALoadInsts": {
+   "token": "msaa-load-insts",
+   "description": "Has image_msaa_load instructions"
+  },
+  "FeatureGFX10_BEncoding": {
+   "token": "gfx10_b-encoding",
+   "description": "Encoding format GFX10_B"
+  },
+  "FeatureIntClamp": {
+   "token": "int-clamp-insts",
+   "description": "Support clamp for integer destination"
+  },
+  "FeatureUnpackedD16VMem": {
+   "token": "unpacked-d16-vmem",
+   "description": "Has unpacked d16 vmem instructions"
+  },
+  "FeatureDLInsts": {
+   "token": "dl-insts",
+   "description": "Has v_fmac_f32 and v_xnor_b32 instructions"
+  },
+  "FeatureFmacF64Inst": {
+   "token": "fmacf64-inst",
+   "description": "Has v_fmac_f64 instruction"
+  },
+  "FeatureDot1Insts": {
+   "token": "dot1-insts",
+   "description": "Has v_dot4_i32_i8 and v_dot8_i32_i4 instructions"
+  },
+  "FeatureDot2Insts": {
+   "token": "dot2-insts",
+   "description": "Has v_dot2_i32_i16, v_dot2_u32_u16 instructions"
+  },
+  "FeatureDot3Insts": {
+   "token": "dot3-insts",
+   "description": "Has v_dot8c_i32_i4 instruction"
+  },
+  "FeatureDot4Insts": {
+   "token": "dot4-insts",
+   "description": "Has v_dot2c_i32_i16 instruction"
+  },
+  "FeatureDot5Insts": {
+   "token": "dot5-insts",
+   "description": "Has v_dot2c_f32_f16 instruction"
+  },
+  "FeatureDot6Insts": {
+   "token": "dot6-insts",
+   "description": "Has v_dot4c_i32_i8 instruction"
+  },
+  "FeatureDot7Insts": {
+   "token": "dot7-insts",
+   "description": "Has v_dot4_u32_u8, v_dot8_u32_u4 instructions"
+  },
+  "FeatureDot8Insts": {
+   "token": "dot8-insts",
+   "description": "Has v_dot4_i32_iu8, v_dot8_i32_iu4 instructions"
+  },
+  "FeatureDot9Insts": {
+   "token": "dot9-insts",
+   "description": "Has v_dot2_f16_f16, v_dot2_bf16_bf16 instructions"
+  },
+  "FeatureDot10Insts": {
+   "token": "dot10-insts",
+   "description": "Has v_dot2_f32_f16 instruction"
+  },
+  "FeatureDot11Insts": {
+   "token": "dot11-insts",
+   "description": "Has v_dot4_f32_fp8_fp8, v_dot4_f32_fp8_bf8, v_dot4_f32_bf8_fp8, v_dot4_f32_bf8_bf8 instructions"
+  },
+  "FeatureDot12Insts": {
+   "token": "dot12-insts",
+   "description": "Has v_dot2_f32_bf16 instructions"
+  },
+  "FeatureDot13Insts": {
+   "token": "dot13-insts",
+   "description": "Has v_dot2c_f32_bf16 instructions"
+  },
+  "FeatureMAIInsts": {
+   "token": "mai-insts",
+   "description": "Has mAI instructions"
+  },
+  "FeatureFP8Insts": {
+   "token": "fp8-insts",
+   "description": "Has fp8 and bf8 instructions"
+  },
+  "FeatureFP8ConversionInsts": {
+   "token": "fp8-conversion-insts",
+   "description": "Has fp8 and bf8 conversion instructions"
+  },
+  "FeatureOCPFP8ConversionInsts": {
+   "token": "ocp-fp8-conversion-insts",
+   "description": "Has OCP fp8 (E4M3FN, E5M2) conversion instructions"
+  },
+  "FeatureFP8F16ConversionInsts": {
+   "token": "fp8-f16-conversion-insts",
+   "description": "Has fp8 and bf8 conversion to f16 instructions"
+  },
+  "FeatureF16FP8ConversionInsts": {
+   "token": "f16-fp8-conversion-insts",
+   "description": "Has f16 conversion to fp8 and bf8 instructions"
+  },
+  "FeatureFP8E5M3Insts": {
+   "token": "fp8e5m3-insts",
+   "description": "Has fp8 e5m3 format support"
+  },
+  "FeatureCvtFP8VOP1Bug": {
+   "token": "cvt-fp8-vop1-bug",
+   "description": "FP8/BF8 VOP1 form of conversion to F32 is unreliable"
+  },
+  "FeatureCvtFP8SDWASrcSel": {
+   "token": "cvt-fp8-sdwa-src-sel",
+   "description": "FP8/BF8 conversions take the byte index from the SDWA src0_sel or op_sel field"
+  },
+  "FeatureCvtFP8ByteSel": {
+   "token": "cvt-fp8-byte-sel",
+   "description": "FP8/BF8 conversions take the byte index from a byte_sel operand"
+  },
+  "FeatureWMMA256bInsts": {
+   "token": "wmma-256b-insts",
+   "description": "Has WMMA instructions where A and B matrices have duplicated data"
+  },
+  "FeatureWMMA128bInsts": {
+   "token": "wmma-128b-insts",
+   "description": "Has WMMA instructions where A and B matrices do not have duplicated data"
+  },
+  "FeatureWMMAN16Insts": {
+   "token": "wmma-n16-insts",
+   "description": "Has WMMA instructions with N = 16"
+  },
+  "FeatureWMMAF4Insts": {
+   "token": "wmma-f4-insts",
+   "description": "Has WMMA_*_F4 instructions"
+  },
+  "FeatureWMMA16x16x128FP8Insts": {
+   "token": "wmma-16x16x128fp8-insts",
+   "description": "Has 16x16x128 FP8/BF8 WMMA instructions"
+  },
+  "FeatureSWMMACGfx1200Insts": {
+   "token": "swmmac-gfx1200-insts",
+   "description": "Has GFX1200 SWMMAC instructions"
+  },
+  "FeatureSWMMACGfx1250Insts": {
+   "token": "swmmac-gfx1250-insts",
+   "description": "Has GFX1250 SWMMAC instructions"
+  },
+  "FeaturePkFmacF16Inst": {
+   "token": "pk-fmac-f16-inst",
+   "description": "Has v_pk_fmac_f16 instruction"
+  },
+  "FeatureCubeInsts": {
+   "token": "cube-insts",
+   "description": "Has v_cube* instructions"
+  },
+  "FeatureIndexedResources": {
+   "token": "indexed-resources",
+   "description": "Has indexed resources"
+  },
+  "FeatureLerpInst": {
+   "token": "lerp-inst",
+   "description": "Has v_lerp_u8 instruction"
+  },
+  "FeatureSadInsts": {
+   "token": "sad-insts",
+   "description": "Has v_sad* instructions"
+  },
+  "FeatureQsadInsts": {
+   "token": "qsad-insts",
+   "description": "Has v_qsad* instructions"
+  },
+  "FeatureMsadInsts": {
+   "token": "msad-insts",
+   "description": "Has v_msad_u8 instruction"
+  },
+  "FeatureMqsadPkInsts": {
+   "token": "mqsad-pk-insts",
+   "description": "Has v_mqsad_pk_u16_u8 instruction"
+  },
+  "FeatureMqsadInsts": {
+   "token": "mqsad-insts",
+   "description": "Has v_mqsad_u32_u8 instruction"
+  },
+  "FeatureCvtNormInsts": {
+   "token": "cvt-norm-insts",
+   "description": "Has v_cvt_norm* instructions"
+  },
+  "FeatureCvtPkNormVOP2Insts": {
+   "token": "cvt-pknorm-vop2-insts",
+   "description": "Has v_cvt_pk_norm_*f32 instructions/Has v_cvt_pk_norm_*_f16 instructions"
+  },
+  "FeatureCvtPkNormVOP3Insts": {
+   "token": "cvt-pknorm-vop3-insts",
+   "description": "Has v_cvt_pk_norm_*f32 instructions/Has v_cvt_pk_norm_*_f16 instructions"
+  },
+  "FeatureAtomicDsPkAdd16Insts": {
+   "token": "atomic-ds-pk-add-16-insts",
+   "description": "Has ds_pk_add_bf16, ds_pk_add_f16, ds_pk_add_rtn_bf16, "
+  },
+  "FeatureAtomicDsCondSubClampInsts": {
+   "token": "atomic-ds-cond-sub-clamp-insts",
+   "description": "Has ds_cond_sub_u32, ds_cond_sub_rtn_u32, ds_sub_clamp_u32 and "
+  },
+  "FeatureLdsAtomicAddF64": {
+   "token": "lds-atomic-add-f64",
+   "description": "Has ds_add_f64 and ds_add_rtn_f64 instructions"
+  },
+  "FeatureAtomicFlatPkAdd16Insts": {
+   "token": "atomic-flat-pk-add-16-insts",
+   "description": "Has flat_atomic_pk_add_f16 and flat_atomic_pk_add_bf16 instructions"
+  },
+  "FeatureAtomicCondSubClampFlatInsts": {
+   "token": "atomic-cond-sub-clamp-flat-insts",
+   "description": "Has flat_atomic_cond_sub_u32 and flat_atomic_sub_clamp_u32 instructions"
+  },
+  "FeatureAtomicFaddRtnInsts": {
+   "token": "atomic-fadd-rtn-insts",
+   "description": "Has buffer_atomic_add_f32 and global_atomic_add_f32 instructions that "
+  },
+  "FeatureAtomicFMinFMaxF32GlobalInsts": {
+   "token": "atomic-fmin-fmax-global-f32",
+   "description": "Has global/buffer instructions for atomicrmw fmin/fmax for float"
+  },
+  "FeatureAtomicFMinFMaxF64GlobalInsts": {
+   "token": "atomic-fmin-fmax-global-f64",
+   "description": "Has global/buffer instructions for atomicrmw fmin/fmax for float"
+  },
+  "FeatureAtomicFMinFMaxF32FlatInsts": {
+   "token": "atomic-fmin-fmax-flat-f32",
+   "description": "Has flat memory instructions for atomicrmw fmin/fmax for float"
+  },
+  "FeatureAtomicFMinFMaxF64FlatInsts": {
+   "token": "atomic-fmin-fmax-flat-f64",
+   "description": "Has flat memory instructions for atomicrmw fmin/fmax for double"
+  },
+  "FeatureAtomicFaddNoRtnInsts": {
+   "token": "atomic-fadd-no-rtn-insts",
+   "description": "Has buffer_atomic_add_f32 and global_atomic_add_f32 instructions that "
+  },
+  "FeatureAtomicBufferGlobalPkAddF16Insts": {
+   "token": "atomic-buffer-global-pk-add-f16-insts",
+   "description": "Has buffer_atomic_pk_add_f16 and global_atomic_pk_add_f16 instructions that "
+  },
+  "FeatureAtomicGlobalPkAddBF16Inst": {
+   "token": "atomic-global-pk-add-bf16-inst",
+   "description": "Has global_atomic_pk_add_bf16 instruction"
+  },
+  "FeatureAtomicBufferPkAddBF16Inst": {
+   "token": "atomic-buffer-pk-add-bf16-inst",
+   "description": "Has buffer_atomic_pk_add_bf16 instruction"
+  },
+  "FeatureAtomicCSubNoRtnInsts": {
+   "token": "atomic-csub-no-rtn-insts",
+   "description": "Has buffer_atomic_csub and global_atomic_csub instructions that don't "
+  },
+  "FeatureFlatAtomicFaddF32Inst": {
+   "token": "flat-atomic-fadd-f32-inst",
+   "description": "Has flat_atomic_add_f32 instruction"
+  },
+  "FeatureGFX1251GEMMInsts": {
+   "token": "gfx1251-gemm-insts",
+   "description": "Has additional gfx1251 DGEMM instructions"
+  },
+  "FeatureFlatBufferGlobalAtomicFaddF64Inst": {
+   "token": "flat-buffer-global-fadd-f64-inst",
+   "description": "Has flat, buffer, and global instructions for f64 atomic fadd"
+  },
+  "FeatureDefaultComponentZero": {
+   "token": "default-component-zero",
+   "description": "BUFFER/IMAGE store instructions set unspecified components to zero (before GFX12)"
+  },
+  "FeatureDefaultComponentBroadcast": {
+   "token": "default-component-broadcast",
+   "description": "BUFFER/IMAGE store instructions set unspecified components to x component (GFX12)"
+  },
+  "FeatureSRAMECCOnOffModes": {
+   "token": "sramecc-on-off-modes",
+   "description": "Target supports SRAMECC on/off modes"
+  },
+  "FeatureNoSdstCMPX": {
+   "token": "no-sdst-cmpx",
+   "description": "V_CMPX does not write VCC/SGPR in addition to EXEC"
+  },
+  "FeatureVscnt": {
+   "token": "vscnt",
+   "description": "Has separate store vscnt counter"
+  },
+  "FeatureAsynccnt": {
+   "token": "asynccnt",
+   "description": "Has separate asynccnt counter"
+  },
+  "FeatureGetWaveIdInst": {
+   "token": "get-wave-id-inst",
+   "description": "Has s_get_waveid_in_workgroup instruction"
+  },
+  "FeaturePopsExitingWaveID": {
+   "token": "pops-exiting-wave-id",
+   "description": "Has POPS_EXITING_WAVE_ID hardware register"
+  },
+  "FeatureSMemTimeInst": {
+   "token": "s-memtime-inst",
+   "description": "Has s_memtime instruction"
+  },
+  "FeatureShaderCyclesRegister": {
+   "token": "shader-cycles-register",
+   "description": "Has SHADER_CYCLES hardware register"
+  },
+  "FeatureShaderCyclesHiLoRegisters": {
+   "token": "shader-cycles-hi-lo-registers",
+   "description": "Has SHADER_CYCLES_HI/LO hardware registers"
+  },
+  "FeatureMadMacF32Insts": {
+   "token": "mad-mac-f32-insts",
+   "description": "Has v_mad_f32/v_mac_f32/v_madak_f32/v_madmk_f32 instructions"
+  },
+  "FeatureDsSrc2Insts": {
+   "token": "ds-src2-insts",
+   "description": "Has ds_*_src2 instructions"
+  },
+  "FeatureVOP3Literal": {
+   "token": "vop3-literal",
+   "description": "Can use one literal in VOP3"
+  },
+  "FeatureNoDataDepHazard": {
+   "token": "no-data-dep-hazard",
+   "description": "Does not need SW waitstates"
+  },
+  "Feature1536VGPRs": {
+   "token": "1536-physical-vgprs",
+   "description": "Has 1536 physical VGPRs per SIMD"
+  },
+  "FeatureVOPDInsts": {
+   "token": "vopd",
+   "description": "Has VOPD dual issue wave32 instructions"
+  },
+  "FeatureVOPDInterlockHazard": {
+   "token": "vopd-interlock-hazard",
+   "description": "VOPD destination buffer forwarding drops the interlock when SRC0 or SRC1 "
+  },
+  "FeatureTransCoexecutionHazard": {
+   "token": "trans-coexecution-hazard",
+   "description": "Hazard when TRANS co-executes with other VALU instruction"
+  },
+  "FeatureGFX1250VALUBlockingCycles": {
+   "token": "gfx1250-valu-blocking-cycles",
+   "description": "VALU pipe occupancy is modeled with GFX1250BlockingCycles"
+  },
+  "FeatureVPermPk16Hazard": {
+   "token": "vperm-pk16-hazard",
+   "description": "V_PERM_PK16 must be immediately followed by a safe VALU (or an inserted V_NOP)"
+  },
+  "FeatureWMMACoexecutionHazards": {
+   "token": "wmma-coexecution-hazards",
+   "description": "Hazards when WMMA co-executes with other WMMA/VALU instruction"
+  },
+  "FeatureVOPD3F64OPYSrcHazard": {
+   "token": "vopd3-f64-opy-src-hazard",
+   "description": "Hazard when an OPY VGPR source of a VOPD3 with a 64-bit OPX names the last "
+  },
+  "FeatureVOPD3OPYSGPRPairHazard": {
+   "token": "vopd3-opy-sgpr-pair-hazard",
+   "description": "Hazard when an OPY source of a VOPD3 is the low half of the 64-bit SGPR "
+  },
+  "FeatureTransF16ToPartialVGPRWriteHazard": {
+   "token": "trans-f16-to-partial-vgpr-write-hazard",
+   "description": "A 16-bit write by TRANS VALU needs 4 VALU instructions or va_vdst(0) wait "
+  },
+  "FeatureNeedsLDSFlushForAsyncLDSAccess": {
+   "token": "needs-lds-flush-for-async-lds-access",
+   "description": "Atomic OR sequence is required between ds_store/flat_store to LDS and "
+  },
+  "FeatureSALUFloatInsts": {
+   "token": "salu-float",
+   "description": "Has SALU floating point instructions"
+  },
+  "FeaturePseudoScalarTrans": {
+   "token": "pseudo-scalar-trans",
+   "description": "Has Pseudo Scalar Transcendental instructions"
+  },
+  "FeatureNoF16PseudoScalarTransInlineConstants": {
+   "token": "no-f16-pseudo-scalar-trans-inline-constants",
+   "description": "Inline constants are not supported for F16 pseudo scalar transcendentals"
+  },
+  "FeatureRestrictedSOffset": {
+   "token": "restricted-soffset",
+   "description": "Has restricted SOffset (immediate not supported)."
+  },
+  "FeatureVmemWriteVgprInOrder": {
+   "token": "vmem-write-vgpr-in-order",
+   "description": "VMEM instructions of the same type write VGPR results in order"
+  },
+  "FeatureBitOp3Insts": {
+   "token": "bitop3-insts",
+   "description": "Has v_bitop3_b32/v_bitop3_b16 instructions"
+  },
+  "FeatureTanhInsts": {
+   "token": "tanh-insts",
+   "description": "Has v_tanh_f32/f16 instructions"
+  },
+  "FeatureTensorCvtLutInsts": {
+   "token": "tensor-cvt-lut-insts",
+   "description": "Has v_perm_pk16* instructions"
+  },
+  "FeatureTDMInsts": {
+   "token": "tdm-insts",
+   "description": "Has tensor_load_to_lds/tensor_store_from_lds instructions"
+  },
+  "FeatureTransposeLoadF4F6Insts": {
+   "token": "transpose-load-f4f6-insts",
+   "description": "Has ds_load_tr4/tr6 and global_load_tr4/tr6 instructions"
+  },
+  "FeaturePrngInst": {
+   "token": "prng-inst",
+   "description": "Has v_prng_b32 instruction"
+  },
+  "FeatureBVHDualAndBVH8Insts": {
+   "token": "bvh-dual-bvh-8-insts",
+   "description": "Has image_bvh_dual_intersect_ray and image_bvh8_intersect_ray instructions"
+  },
+  "FeaturePointSampleAccel": {
+   "token": "point-sample-accel",
+   "description": "Has point sample acceleration feature"
+  },
+  "Feature64BitLiterals": {
+   "token": "64-bit-literals",
+   "description": "Can use 64-bit literals with single DWORD instructions"
+  },
+  "FeatureVGPRMSBs": {
+   "token": "vgpr-msbs",
+   "description": "Has MSB registers to address VGPRs that don't fit in the instruction encodings"
+  },
+  "FeatureWaitXcnt": {
+   "token": "wait-xcnt",
+   "description": "Has s_wait_xcnt instruction"
+  },
+  "FeatureSetPrioIncWgInst": {
+   "token": "setprio-inc-wg-inst",
+   "description": "Has s_setprio_inc_wg instruction."
+  },
+  "FeatureSWakeupBarrier": {
+   "token": "s-wakeup-barrier-inst",
+   "description": "Has s_wakeup_barrier instruction."
+  },
+  "FeatureFlatSignedOffset": {
+   "token": "flat-signed-offset",
+   "description": "Immediate offset of FLAT instructions are always signed"
+  },
+  "FeatureRequiresInitialUnclausedVmem": {
+   "token": "requires-initial-unclause-vmem",
+   "description": "Hardware entrypoints require first VMEM instruction to be unclaused"
+  },
+  "FeatureSlowMaxMinMulI64Insts": {
+   "token": "slow-max-min-mul-i64-insts",
+   "description": "64-bit integer max/min/mul VALU instructions are slower than expanding to an equivalent code sequence"
+  },
+  "FeatureCacheFillSize": {
+   "token": "cache-fill-size",
+   "description": "Has a cache fill size field in VMEM instructions indicating how much data is fetched on a cache miss"
+  },
+  "FeatureSAddPCI64Inst": {
+   "token": "s-add-pc-i64-inst",
+   "description": "Has s_add_pc_i64 instruction"
+  },
+  "FeatureAssemblerPermissiveWavesize": {
+   "token": "assembler-permissive-wavesize",
+   "description": "Allow parsing wave32 and wave64 variants of instructions"
+  },
+  "FeatureTrigReducedRange": {
+   "token": "trig-reduced-range",
+   "description": "Requires use of fract on arguments to trig instructions"
+  },
+  "FeatureUnalignedAccessMode": {
+   "token": "unaligned-access-mode",
+   "description": "Enable unaligned global, local and region loads and stores if the hardware"
+  },
+  "FeaturePackedTID": {
+   "token": "packed-tid",
+   "description": "Workitem IDs are packed into v0 at kernel launch"
+  },
+  "FeatureArchitectedFlatScratch": {
+   "token": "architected-flat-scratch",
+   "description": "Flat Scratch register is a readonly SPI initialized architected register"
+  },
+  "FeatureArchitectedSGPRs": {
+   "token": "architected-sgprs",
+   "description": "Enable the architected SGPRs"
+  },
+  "FeatureGDS": {
+   "token": "gds",
+   "description": "Has Global Data Share"
+  },
+  "FeatureGWS": {
+   "token": "gws",
+   "description": "Has Global Wave Sync"
+  },
+  "FeatureXF32Insts": {
+   "token": "xf32-insts",
+   "description": "Has instructions that support xf32 format, such as "
+  },
+  "FeatureGloballyAddressableScratch": {
+   "token": "globally-addressable-scratch",
+   "description": "FLAT instructions can access scratch memory for any thread in any wave"
+  },
+  "FeatureLshlAddU64Inst": {
+   "token": "lshl-add-u64-inst",
+   "description": "Has v_lshl_add_u64 instruction"
+  },
+  "FeatureAddSubU64Insts": {
+   "token": "add-sub-u64-insts",
+   "description": "Has v_add_u64 and v_sub_u64 instructions"
+  },
+  "FeatureMadU32Inst": {
+   "token": "mad-u32-inst",
+   "description": "Has v_mad_u32 instruction"
+  },
+  "FeatureMadNC64_32Insts": {
+   "token": "mad-nc-64-32-insts",
+   "description": "Has v_mad_nc_{u64_u32|i64_i32} instructions"
+  },
+  "FeatureAddMinMaxInsts": {
+   "token": "add-min-max-insts",
+   "description": "Has v_add_{min|max}_{i|u}32 instructions"
+  },
+  "FeatureMinMaxI64Insts": {
+   "token": "min-max-i64-insts",
+   "description": "Has v_{min|max}_{i|u}64 instructions"
+  },
+  "FeaturePkAddMinMaxInsts": {
+   "token": "pk-add-min-max-insts",
+   "description": "Has v_pk_add_{min|max}_{i|u}16 instructions"
+  },
+  "FeaturePkMinMax3Insts": {
+   "token": "pk-min-max3-insts",
+   "description": "Has v_pk_{min|max}3_{i|u}16 instructions"
+  },
+  "FeatureVMemToLDSLoad": {
+   "token": "vmem-to-lds-load-insts",
+   "description": "The platform has memory to lds instructions (global_load w/lds bit set, buffer_load"
+  },
+  "FeatureLdsBarrierArriveAtomic": {
+   "token": "lds-barrier-arrive-atomic",
+   "description": "Has LDS barrier-arrive atomic instructions"
+  },
+  "FeatureClusters": {
+   "token": "clusters",
+   "description": "Has clusters of workgroups support"
+  },
+  "FeatureUnusableSAddPCI64": {
+   "token": "unusable-s-add-pc-i64",
+   "description": "s_add_pc_i64 instruction is unusable by codegen"
+  },
+  "FeatureGFX1250_STRICT": {
+   "token": "gfx1250-strict",
+   "description": "gfx1250 strict mode"
+  },
+  "FeatureVOP3PX2IncrementsVaVdstTwice": {
+   "token": "vop3px2-increments-va-vdst-twice",
+   "description": "VOP3PX2 encoded instructions increment the VaVdst counter twice"
+  },
+  "FeatureNeedsTDMDrain": {
+   "token": "needs-tdm-drain",
+   "description": "Needs to keep tensor count low"
+  },
+  "FeatureTDMContextSaveHazard": {
+   "token": "tdm-context-save-hazard",
+   "description": "Every tensor instruction must be immediately followed by a V_NOP"
+  },
+  "FeatureNeedsAligned2addrDS": {
+   "token": "needs-aligned-2addr-lds",
+   "description": "Needs 2addr LDS instructions to be aligned to payload size"
+  },
+  "FeatureNoSleepForever": {
+   "token": "no-sleep-forever",
+   "description": "s_monitor_sleep should not use sleep_forever"
+  },
+  "FeatureDsAtomicAsyncBarrierArriveB64PipeBug": {
+   "token": "ds-atomic-async-barrier-arrive-b64-pipe-bug",
+   "description": "DS_ATOMIC_ASYNC_BARRIER_ARRIVE_B64 must not be in a clause and needs "
+  },
+  "FeatureWaveMatchInsts": {
+   "token": "wave-match-insts",
+   "description": "Has v_wave_match_b32 instruction"
+  },
+  "FeatureNoMTypeNC": {
+   "token": "no-mtype-nc",
+   "description": "Does not use MTYPE NC"
+  }
+ },
+ "feature_sets": {
+  "gfx803": [
+   "Feature16BitInsts",
+   "Feature32BitNumRecordsBufferResource",
+   "FeatureAddressableLocalMemorySize65536",
+   "FeatureCIInsts",
+   "FeatureCubeInsts",
+   "FeatureCvtPkNormVOP2Insts",
+   "FeatureDPP",
+   "FeatureDPPBroadcasts",
+   "FeatureDPPWavefrontShifts",
+   "FeatureDX10ClampAndIEEEMode",
+   "FeatureDefaultComponentZero",
+   "FeatureDsSrc2Insts",
+   "FeatureExtendedImageInsts",
+   "FeatureFP64",
+   "FeatureFastDenormalF32",
+   "FeatureFlatAddressSpace",
+   "FeatureFormattedMUBUFInsts",
+   "FeatureGCN3Encoding",
+   "FeatureGDS",
+   "FeatureGFX7GFX8GFX9Insts",
+   "FeatureGFX8Insts",
+   "FeatureGWS",
+   "FeatureImageInsts",
+   "FeatureInstCacheLineSize64",
+   "FeatureIntClamp",
+   "FeatureInv2PiInlineImm",
+   "FeatureLDSAllocGranularity512",
+   "FeatureLDSBankCount32",
+   "FeatureLDSEncodingGranularity512",
+   "FeatureLerpInst",
+   "FeatureMIMG_R128",
+   "FeatureMTBUFInsts",
+   "FeatureMadMacF32Insts",
+   "FeatureMaxWavesPerEU10",
+   "FeatureMovrel",
+   "FeatureMqsadInsts",
+   "FeatureMqsadPkInsts",
+   "FeatureMsadInsts",
+   "FeatureQsadInsts",
+   "FeatureSDWA",
+   "FeatureSDWAMac",
+   "FeatureSDWAOutModsVOPC",
+   "FeatureSMemRealTime",
+   "FeatureSMemTimeInst",
+   "FeatureSadInsts",
+   "FeatureScalarStores",
+   "FeatureSupportsWave64",
+   "FeatureTrigReducedRange",
+   "FeatureUnalignedBufferAccess",
+   "FeatureUnpackedD16VMem",
+   "FeatureVGPRIndexMode",
+   "FeatureVmemWriteVgprInOrder",
+   "FeatureWavefrontSize64"
+  ],
+  "gfx1031": [
+   "Feature16BitInsts",
+   "Feature32BitNumRecordsBufferResource",
+   "FeatureA16",
+   "FeatureAddNoCarryInsts",
+   "FeatureAddressableLocalMemorySize65536",
+   "FeatureApertureRegs",
+   "FeatureAtomicFMinFMaxF32FlatInsts",
+   "FeatureAtomicFMinFMaxF32GlobalInsts",
+   "FeatureAtomicFMinFMaxF64FlatInsts",
+   "FeatureAtomicFMinFMaxF64GlobalInsts",
+   "FeatureBVHRayTracingInsts",
+   "FeatureBackOffBarrier",
+   "FeatureCIInsts",
+   "FeatureCubeInsts",
+   "FeatureCvtNormInsts",
+   "FeatureCvtPkNormVOP2Insts",
+   "FeatureCvtPkNormVOP3Insts",
+   "FeatureDLInsts",
+   "FeatureDPP",
+   "FeatureDPP8",
+   "FeatureDX10ClampAndIEEEMode",
+   "FeatureDefaultComponentZero",
+   "FeatureDot10Insts",
+   "FeatureDot1Insts",
+   "FeatureDot2Insts",
+   "FeatureDot5Insts",
+   "FeatureDot6Insts",
+   "FeatureDot7Insts",
+   "FeatureExtendedImageInsts",
+   "FeatureFP64",
+   "FeatureFastDenormalF32",
+   "FeatureFastFMAF32",
+   "FeatureFlatAddressSpace",
+   "FeatureFlatGlobalInsts",
+   "FeatureFlatInstOffsets",
+   "FeatureFlatOffsetBits12",
+   "FeatureFlatScratchInsts",
+   "FeatureFmaMixInsts",
+   "FeatureFormattedMUBUFInsts",
+   "FeatureG16",
+   "FeatureGDS",
+   "FeatureGFX10Insts",
+   "FeatureGFX10_3Insts",
+   "FeatureGFX10_BEncoding",
+   "FeatureGFX8Insts",
+   "FeatureGFX9Insts",
+   "FeatureGWS",
+   "FeatureGetDoorbellID",
+   "FeatureHalfAddressablePhysicalLocalMemory",
+   "FeatureImageInsts",
+   "FeatureInstCacheLineSize64",
+   "FeatureIntClamp",
+   "FeatureInv2PiInlineImm",
+   "FeatureLDSAllocGranularity1024",
+   "FeatureLDSBankCount32",
+   "FeatureLDSEncodingGranularity512",
+   "FeatureLerpInst",
+   "FeatureMIMG_R128",
+   "FeatureMSAALoadInsts",
+   "FeatureMTBUFInsts",
+   "FeatureMaxHardClauseLength63",
+   "FeatureMaxWavesPerEU16",
+   "FeatureMovrel",
+   "FeatureMqsadInsts",
+   "FeatureMqsadPkInsts",
+   "FeatureMsadInsts",
+   "FeatureNSAEncoding",
+   "FeatureNoDataDepHazard",
+   "FeatureNoSdstCMPX",
+   "FeaturePermlane16Insts",
+   "FeaturePkFmacF16Inst",
+   "FeaturePopsExitingWaveID",
+   "FeatureQsadInsts",
+   "FeatureSDWA",
+   "FeatureSDWAOmod",
+   "FeatureSDWAScalar",
+   "FeatureSDWASdst",
+   "FeatureSMemRealTime",
+   "FeatureSMemTimeInst",
+   "FeatureSadInsts",
+   "FeatureShaderCyclesRegister",
+   "FeatureSupportsWGP",
+   "FeatureSupportsWave32",
+   "FeatureSupportsWave64",
+   "FeatureUnalignedBufferAccess",
+   "FeatureUnalignedDSAccess",
+   "FeatureUnalignedScratchAccess",
+   "FeatureVMemToLDSLoad",
+   "FeatureVOP3Literal",
+   "FeatureVOP3PInsts",
+   "FeatureVmemWriteVgprInOrder",
+   "FeatureVscnt"
+  ]
+ },
+ "builtins": {
+  "int_amdgcn_cluster_workgroup_flat_id": "__builtin_amdgcn_cluster_workgroup_flat_id",
+  "int_amdgcn_cluster_workgroup_max_flat_id": "__builtin_amdgcn_cluster_workgroup_max_flat_id",
+  "int_amdgcn_queue_ptr": "__builtin_amdgcn_queue_ptr",
+  "int_amdgcn_kernarg_segment_ptr": "__builtin_amdgcn_kernarg_segment_ptr",
+  "int_amdgcn_implicitarg_ptr": "__builtin_amdgcn_implicitarg_ptr",
+  "int_amdgcn_groupstaticsize": "__builtin_amdgcn_groupstaticsize",
+  "int_amdgcn_dispatch_id": "__builtin_amdgcn_dispatch_id",
+  "int_amdgcn_implicit_buffer_ptr": "__builtin_amdgcn_implicit_buffer_ptr",
+  "int_amdgcn_wavefrontsize": "__builtin_amdgcn_wavefrontsize",
+  "int_amdgcn_s_sendmsg": "__builtin_amdgcn_s_sendmsg",
+  "int_amdgcn_s_sendmsghalt": "__builtin_amdgcn_s_sendmsghalt",
+  "int_amdgcn_s_barrier": "__builtin_amdgcn_s_barrier",
+  "int_amdgcn_s_barrier_signal": "__builtin_amdgcn_s_barrier_signal",
+  "int_amdgcn_s_barrier_signal_var": "__builtin_amdgcn_s_barrier_signal_var",
+  "int_amdgcn_s_barrier_signal_isfirst": "__builtin_amdgcn_s_barrier_signal_isfirst",
+  "int_amdgcn_s_barrier_init": "__builtin_amdgcn_s_barrier_init",
+  "int_amdgcn_s_barrier_join": "__builtin_amdgcn_s_barrier_join",
+  "int_amdgcn_s_wakeup_barrier": "__builtin_amdgcn_s_wakeup_barrier",
+  "int_amdgcn_s_barrier_wait": "__builtin_amdgcn_s_barrier_wait",
+  "int_amdgcn_s_barrier_leave": "__builtin_amdgcn_s_barrier_leave",
+  "int_amdgcn_s_get_barrier_state": "__builtin_amdgcn_s_get_barrier_state",
+  "int_amdgcn_s_get_named_barrier_state": "__builtin_amdgcn_s_get_named_barrier_state",
+  "int_amdgcn_wave_barrier": "__builtin_amdgcn_wave_barrier",
+  "int_amdgcn_sched_barrier": "__builtin_amdgcn_sched_barrier",
+  "int_amdgcn_sched_group_barrier": "__builtin_amdgcn_sched_group_barrier",
+  "int_amdgcn_iglp_opt": "__builtin_amdgcn_iglp_opt",
+  "int_amdgcn_s_waitcnt": "__builtin_amdgcn_s_waitcnt",
+  "int_amdgcn_fmul_legacy": "__builtin_amdgcn_fmul_legacy",
+  "int_amdgcn_rcp_legacy": "__builtin_amdgcn_rcp_legacy",
+  "int_amdgcn_rsq_legacy": "__builtin_amdgcn_rsq_legacy",
+  "int_amdgcn_cvt_pkrtz": "__builtin_amdgcn_cvt_pkrtz",
+  "int_amdgcn_cvt_pknorm_i16": "__builtin_amdgcn_cvt_pknorm_i16",
+  "int_amdgcn_cvt_pknorm_u16": "__builtin_amdgcn_cvt_pknorm_u16",
+  "int_amdgcn_cvt_pk_i16": "__builtin_amdgcn_cvt_pk_i16",
+  "int_amdgcn_cvt_pk_u16": "__builtin_amdgcn_cvt_pk_u16",
+  "int_amdgcn_cubeid": "__builtin_amdgcn_cubeid",
+  "int_amdgcn_cubema": "__builtin_amdgcn_cubema",
+  "int_amdgcn_cubesc": "__builtin_amdgcn_cubesc",
+  "int_amdgcn_cubetc": "__builtin_amdgcn_cubetc",
+  "int_amdgcn_cvt_sr_pk_f16_f32": "__builtin_amdgcn_cvt_sr_pk_f16_f32",
+  "int_amdgcn_cvt_sr_pk_bf16_f32": "__builtin_amdgcn_cvt_sr_pk_bf16_f32",
+  "int_amdgcn_cvt_pk_f16_fp8": "__builtin_amdgcn_cvt_pk_f16_fp8",
+  "int_amdgcn_cvt_pk_f16_bf8": "__builtin_amdgcn_cvt_pk_f16_bf8",
+  "int_amdgcn_cvt_pk_fp8_f16": "__builtin_amdgcn_cvt_pk_fp8_f16",
+  "int_amdgcn_cvt_pk_bf8_f16": "__builtin_amdgcn_cvt_pk_bf8_f16",
+  "int_amdgcn_cvt_sr_fp8_f16": "__builtin_amdgcn_cvt_sr_fp8_f16",
+  "int_amdgcn_cvt_sr_bf8_f16": "__builtin_amdgcn_cvt_sr_bf8_f16",
+  "int_amdgcn_prng_b32": "__builtin_amdgcn_prng_b32",
+  "int_amdgcn_wave_match_b32": "__builtin_amdgcn_wave_match_b32",
+  "int_amdgcn_exclusive_scan_sum_i32": "__builtin_amdgcn_exclusive_scan_sum_i32",
+  "int_amdgcn_exclusive_scan_sum_u32": "__builtin_amdgcn_exclusive_scan_sum_u32",
+  "int_amdgcn_exclusive_scan_xor_b32": "__builtin_amdgcn_exclusive_scan_xor_b32",
+  "int_amdgcn_exclusive_scan_or_b32": "__builtin_amdgcn_exclusive_scan_or_b32",
+  "int_amdgcn_exclusive_scan_and_b32": "__builtin_amdgcn_exclusive_scan_and_b32",
+  "int_amdgcn_exclusive_scan_min_i16": "__builtin_amdgcn_exclusive_scan_min_i16",
+  "int_amdgcn_exclusive_scan_min_u16": "__builtin_amdgcn_exclusive_scan_min_u16",
+  "int_amdgcn_exclusive_scan_min_i32": "__builtin_amdgcn_exclusive_scan_min_i32",
+  "int_amdgcn_exclusive_scan_min_u32": "__builtin_amdgcn_exclusive_scan_min_u32",
+  "int_amdgcn_exclusive_scan_max_i16": "__builtin_amdgcn_exclusive_scan_max_i16",
+  "int_amdgcn_exclusive_scan_max_u16": "__builtin_amdgcn_exclusive_scan_max_u16",
+  "int_amdgcn_exclusive_scan_max_i32": "__builtin_amdgcn_exclusive_scan_max_i32",
+  "int_amdgcn_exclusive_scan_max_u32": "__builtin_amdgcn_exclusive_scan_max_u32",
+  "int_amdgcn_raw_ptr_buffer_load_lds": "__builtin_amdgcn_raw_ptr_buffer_load_lds",
+  "int_amdgcn_raw_ptr_buffer_load_async_lds": "__builtin_amdgcn_raw_ptr_buffer_load_async_lds",
+  "int_amdgcn_struct_ptr_buffer_load_lds": "__builtin_amdgcn_struct_ptr_buffer_load_lds",
+  "int_amdgcn_struct_ptr_buffer_load_async_lds": "__builtin_amdgcn_struct_ptr_buffer_load_async_lds",
+  "int_amdgcn_s_buffer_prefetch_data": "__builtin_amdgcn_s_buffer_prefetch_data",
+  "int_amdgcn_buffer_wbinvl1_sc": "__builtin_amdgcn_buffer_wbinvl1_sc",
+  "int_amdgcn_buffer_wbinvl1": "__builtin_amdgcn_buffer_wbinvl1",
+  "int_amdgcn_s_dcache_inv": "__builtin_amdgcn_s_dcache_inv",
+  "int_amdgcn_s_memtime": "__builtin_amdgcn_s_memtime",
+  "int_amdgcn_s_sleep": "__builtin_amdgcn_s_sleep",
+  "int_amdgcn_s_sleep_var": "__builtin_amdgcn_s_sleep_var",
+  "int_amdgcn_s_nop": "__builtin_amdgcn_s_incperflevel",
+  "int_amdgcn_s_decperflevel": "__builtin_amdgcn_s_decperflevel",
+  "int_amdgcn_s_setprio": "__builtin_amdgcn_s_setprio",
+  "int_amdgcn_s_setprio_inc_wg": "__builtin_amdgcn_s_setprio_inc_wg",
+  "int_amdgcn_s_ttracedata": "__builtin_amdgcn_s_ttracedata",
+  "int_amdgcn_s_ttracedata_imm": "__builtin_amdgcn_s_ttracedata_imm",
+  "int_amdgcn_s_getreg": "__builtin_amdgcn_s_getreg",
+  "int_amdgcn_s_setreg": "__builtin_amdgcn_s_setreg",
+  "int_amdgcn_s_getpc": "__builtin_amdgcn_s_getpc",
+  "int_amdgcn_interp_mov": "__builtin_amdgcn_interp_mov",
+  "int_amdgcn_interp_p1": "__builtin_amdgcn_interp_p1",
+  "int_amdgcn_interp_p2": "__builtin_amdgcn_interp_p2",
+  "int_amdgcn_interp_p1_f16": "__builtin_amdgcn_interp_p1_f16",
+  "int_amdgcn_interp_p2_f16": "__builtin_amdgcn_interp_p2_f16",
+  "int_amdgcn_mbcnt_lo": "__builtin_amdgcn_mbcnt_lo",
+  "int_amdgcn_mbcnt_hi": "__builtin_amdgcn_mbcnt_hi",
+  "int_amdgcn_ds_swizzle": "__builtin_amdgcn_ds_swizzle",
+  "int_amdgcn_lerp": "__builtin_amdgcn_lerp",
+  "int_amdgcn_sad_u8": "__builtin_amdgcn_sad_u8",
+  "int_amdgcn_sad_hi_u8": "__builtin_amdgcn_sad_hi_u8",
+  "int_amdgcn_sad_u16": "__builtin_amdgcn_sad_u16",
+  "int_amdgcn_msad_u8": "__builtin_amdgcn_msad_u8",
+  "int_amdgcn_qsad_pk_u16_u8": "__builtin_amdgcn_qsad_pk_u16_u8",
+  "int_amdgcn_mqsad_pk_u16_u8": "__builtin_amdgcn_mqsad_pk_u16_u8",
+  "int_amdgcn_mqsad_u32_u8": "__builtin_amdgcn_mqsad_u32_u8",
+  "int_amdgcn_cvt_pk_u8_f32": "__builtin_amdgcn_cvt_pk_u8_f32",
+  "int_amdgcn_s_bitreplicate": "__builtin_amdgcn_s_bitreplicate",
+  "int_amdgcn_alignbyte": "__builtin_amdgcn_alignbyte",
+  "int_amdgcn_ds_gws_init": "__builtin_amdgcn_ds_gws_init",
+  "int_amdgcn_ds_gws_barrier": "__builtin_amdgcn_ds_gws_barrier",
+  "int_amdgcn_ds_gws_sema_v": "__builtin_amdgcn_ds_gws_sema_v",
+  "int_amdgcn_ds_gws_sema_br": "__builtin_amdgcn_ds_gws_sema_br",
+  "int_amdgcn_ds_gws_sema_p": "__builtin_amdgcn_ds_gws_sema_p",
+  "int_amdgcn_ds_gws_sema_release_all": "__builtin_amdgcn_ds_gws_sema_release_all",
+  "int_amdgcn_endpgm": "__builtin_amdgcn_endpgm",
+  "int_amdgcn_is_shared": "__builtin_amdgcn_is_shared",
+  "int_amdgcn_is_private": "__builtin_amdgcn_is_private",
+  "int_amdgcn_s_dcache_inv_vol": "__builtin_amdgcn_s_dcache_inv_vol",
+  "int_amdgcn_buffer_wbinvl1_vol": "__builtin_amdgcn_buffer_wbinvl1_vol",
+  "int_amdgcn_s_dcache_wb": "__builtin_amdgcn_s_dcache_wb",
+  "int_amdgcn_s_dcache_wb_vol": "__builtin_amdgcn_s_dcache_wb_vol",
+  "int_amdgcn_s_memrealtime": "__builtin_amdgcn_s_memrealtime",
+  "int_amdgcn_ds_permute": "__builtin_amdgcn_ds_permute",
+  "int_amdgcn_ds_bpermute": "__builtin_amdgcn_ds_bpermute",
+  "int_amdgcn_perm": "__builtin_amdgcn_perm",
+  "int_amdgcn_global_load_lds": "__builtin_amdgcn_global_load_lds",
+  "int_amdgcn_global_load_async_lds": "__builtin_amdgcn_global_load_async_lds",
+  "int_amdgcn_asyncmark": "__builtin_amdgcn_asyncmark",
+  "int_amdgcn_wait_asyncmark": "__builtin_amdgcn_wait_asyncmark",
+  "int_amdgcn_s_get_waveid_in_workgroup": "__builtin_amdgcn_s_get_waveid_in_workgroup",
+  "int_amdgcn_ds_add_gs_reg_rtn": "__builtin_amdgcn_ds_add_gs_reg_rtn",
+  "int_amdgcn_ds_sub_gs_reg_rtn": "__builtin_amdgcn_ds_sub_gs_reg_rtn",
+  "int_amdgcn_s_wait_event": "__builtin_amdgcn_s_wait_event",
+  "int_amdgcn_s_wait_event_export_ready": "__builtin_amdgcn_s_wait_event_export_ready",
+  "int_amdgcn_s_wait_idle": "__builtin_amdgcn_s_wait_idle",
+  "int_amdgcn_permlane16_var": "__builtin_amdgcn_permlane16_var",
+  "int_amdgcn_permlanex16_var": "__builtin_amdgcn_permlanex16_var",
+  "int_amdgcn_wave_id": "__builtin_amdgcn_wave_id",
+  "int_amdgcn_dispatch_index": "__builtin_amdgcn_dispatch_index",
+  "int_amdgcn_ds_bpermute_fi_b32": "__builtin_amdgcn_ds_bpermute_fi_b32",
+  "int_amdgcn_flat_prefetch": "__builtin_amdgcn_flat_prefetch",
+  "int_amdgcn_global_prefetch": "__builtin_amdgcn_global_prefetch",
+  "int_amdgcn_fdot2": "__builtin_amdgcn_fdot2",
+  "int_amdgcn_fdot2_f16_f16": "__builtin_amdgcn_fdot2_f16_f16",
+  "int_amdgcn_fdot2_bf16_bf16": "__builtin_amdgcn_fdot2_bf16_bf16",
+  "int_amdgcn_fdot2_f32_bf16": "__builtin_amdgcn_fdot2_f32_bf16",
+  "int_amdgcn_sdot2": "__builtin_amdgcn_sdot2",
+  "int_amdgcn_udot2": "__builtin_amdgcn_udot2",
+  "int_amdgcn_sdot4": "__builtin_amdgcn_sdot4",
+  "int_amdgcn_udot4": "__builtin_amdgcn_udot4",
+  "int_amdgcn_sudot4": "__builtin_amdgcn_sudot4",
+  "int_amdgcn_sdot8": "__builtin_amdgcn_sdot8",
+  "int_amdgcn_udot8": "__builtin_amdgcn_udot8",
+  "int_amdgcn_sudot8": "__builtin_amdgcn_sudot8",
+  "int_amdgcn_cvt_f32_bf8": "__builtin_amdgcn_cvt_f32_bf8",
+  "int_amdgcn_cvt_f32_fp8": "__builtin_amdgcn_cvt_f32_fp8",
+  "int_amdgcn_cvt_f32_fp8_e5m3": "__builtin_amdgcn_cvt_f32_fp8_e5m3",
+  "int_amdgcn_cvt_pk_f32_bf8": "__builtin_amdgcn_cvt_pk_f32_bf8",
+  "int_amdgcn_cvt_pk_f32_fp8": "__builtin_amdgcn_cvt_pk_f32_fp8",
+  "int_amdgcn_cvt_pk_bf8_f32": "__builtin_amdgcn_cvt_pk_bf8_f32",
+  "int_amdgcn_cvt_pk_fp8_f32": "__builtin_amdgcn_cvt_pk_fp8_f32",
+  "int_amdgcn_cvt_pk_fp8_f32_e5m3": "__builtin_amdgcn_cvt_pk_fp8_f32_e5m3",
+  "int_amdgcn_cvt_sr_bf8_f32": "__builtin_amdgcn_cvt_sr_bf8_f32",
+  "int_amdgcn_cvt_sr_fp8_f32": "__builtin_amdgcn_cvt_sr_fp8_f32",
+  "int_amdgcn_cvt_sr_fp8_f32_e5m3": "__builtin_amdgcn_cvt_sr_fp8_f32_e5m3",
+  "int_amdgcn_cvt_off_f32_i4": "__builtin_amdgcn_cvt_off_f32_i4",
+  "int_amdgcn_ashr_pk_i8_i32": "__builtin_amdgcn_ashr_pk_i8_i32",
+  "int_amdgcn_ashr_pk_u8_i32": "__builtin_amdgcn_ashr_pk_u8_i32",
+  "int_amdgcn_s_cluster_barrier": "__builtin_amdgcn_s_cluster_barrier",
+  "int_amdgcn_s_wait_asynccnt": "__builtin_amdgcn_s_wait_asynccnt",
+  "int_amdgcn_s_wait_tensorcnt": "__builtin_amdgcn_s_wait_tensorcnt",
+  "int_amdgcn_ds_atomic_async_barrier_arrive_b64": "__builtin_amdgcn_ds_atomic_async_barrier_arrive_b64",
+  "int_amdgcn_ds_atomic_barrier_arrive_rtn_b64": "__builtin_amdgcn_ds_atomic_barrier_arrive_rtn_b64",
+  "int_amdgcn_s_monitor_sleep": "__builtin_amdgcn_s_monitor_sleep",
+  "int_amdgcn_cvt_f16_fp8": "__builtin_amdgcn_cvt_f16_fp8",
+  "int_amdgcn_cvt_f16_bf8": "__builtin_amdgcn_cvt_f16_bf8",
+  "int_amdgcn_sat_pk4_i4_i8": "__builtin_amdgcn_sat_pk4_i4_i8",
+  "int_amdgcn_sat_pk4_u4_u8": "__builtin_amdgcn_sat_pk4_u4_u8",
+  "int_amdgcn_permlane_idx_gen": "__builtin_amdgcn_permlane_idx_gen",
+  "int_amdgcn_perm_pk16_b4_u4": "__builtin_amdgcn_perm_pk16_b4_u4",
+  "int_amdgcn_perm_pk16_b6_u4": "__builtin_amdgcn_perm_pk16_b6_u4",
+  "int_amdgcn_perm_pk16_b8_u4": "__builtin_amdgcn_perm_pk16_b8_u4",
+  "int_amdgcn_cluster_load_async_to_lds_b8": "__builtin_amdgcn_cluster_load_async_to_lds_b8",
+  "int_amdgcn_cluster_load_async_to_lds_b32": "__builtin_amdgcn_cluster_load_async_to_lds_b32",
+  "int_amdgcn_cluster_load_async_to_lds_b64": "__builtin_amdgcn_cluster_load_async_to_lds_b64",
+  "int_amdgcn_cluster_load_async_to_lds_b128": "__builtin_amdgcn_cluster_load_async_to_lds_b128",
+  "int_amdgcn_global_load_async_to_lds_b8": "__builtin_amdgcn_global_load_async_to_lds_b8",
+  "int_amdgcn_global_load_async_to_lds_b32": "__builtin_amdgcn_global_load_async_to_lds_b32",
+  "int_amdgcn_global_load_async_to_lds_b64": "__builtin_amdgcn_global_load_async_to_lds_b64",
+  "int_amdgcn_global_load_async_to_lds_b128": "__builtin_amdgcn_global_load_async_to_lds_b128",
+  "int_amdgcn_global_store_async_from_lds_b8": "__builtin_amdgcn_global_store_async_from_lds_b8",
+  "int_amdgcn_global_store_async_from_lds_b32": "__builtin_amdgcn_global_store_async_from_lds_b32",
+  "int_amdgcn_global_store_async_from_lds_b64": "__builtin_amdgcn_global_store_async_from_lds_b64",
+  "int_amdgcn_global_store_async_from_lds_b128": "__builtin_amdgcn_global_store_async_from_lds_b128",
+  "int_amdgcn_tensor_load_to_lds": "__builtin_amdgcn_tensor_load_to_lds",
+  "int_amdgcn_tensor_store_from_lds": "__builtin_amdgcn_tensor_store_from_lds"
+ },
+ "instructions": {
+  "DS_BPERMUTE_B32": [
+   {
+    "file": "DSInstructions.td",
+    "line": 848,
+    "def": "DS_BPERMUTE_B32",
+    "text": "defm DS_BPERMUTE_B32 : DS_1A1D_PERMUTE_mc<\"ds_bpermute_b32\",",
+    "class": "DS_1A1D_PERMUTE_mc"
+   },
+   {
+    "file": "DSInstructions.td",
+    "line": 1731,
+    "def": "DS_BPERMUTE_B32",
+    "text": "defm DS_BPERMUTE_B32     : DS_Real_gfx10_gfx11_gfx12_gfx13<0x0b3, DS_BPERMUTE_B32>;",
+    "class": "DS_Real_gfx10_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "DSInstructions.td",
+    "line": 2054,
+    "def": "DS_BPERMUTE_B32_vi",
+    "text": "defm DS_BPERMUTE_B32_vi   : DS_Real_m0_vi<0x3f, DS_BPERMUTE_B32>;",
+    "class": "DS_Real_m0_vi"
+   }
+  ],
+  "DS_READ_B128": [
+   {
+    "file": "DSInstructions.td",
+    "line": 827,
+    "def": "DS_READ_B128",
+    "text": "defm DS_READ_B128: DS_1A_RET_mc<\"ds_read_b128\", AVLdSt_128>;",
+    "class": "DS_1A_RET_mc"
+   },
+   {
+    "file": "DSInstructions.td",
+    "line": 1664,
+    "def": "DS_READ_B128",
+    "text": "defm DS_READ_B128           : DS_Real_gfx11_gfx12_gfx13<0x0ff, \"ds_load_b128\">;",
+    "class": "DS_Real_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "DSInstructions.td",
+    "line": 1767,
+    "def": "DS_READ_B128",
+    "text": "defm DS_READ_B128            : DS_Real_gfx7_gfx10<0x0ff>;",
+    "class": "DS_Real_gfx7_gfx10"
+   },
+   {
+    "file": "DSInstructions.td",
+    "line": 2149,
+    "def": "DS_READ_B128_vi",
+    "text": "defm DS_READ_B128_vi      : DS_Real_vi<0xff, DS_READ_B128>;",
+    "class": "DS_Real_vi"
+   }
+  ],
+  "S_MEMREALTIME": [
+   {
+    "file": "SMInstructions.td",
+    "line": 394,
+    "def": "S_MEMREALTIME",
+    "text": "def S_MEMREALTIME   : SM_Time_Pseudo <\"s_memrealtime\", int_amdgcn_s_memrealtime>;",
+    "class": "SM_Time_Pseudo"
+   },
+   {
+    "file": "SMInstructions.td",
+    "line": 664,
+    "def": "S_MEMREALTIME_vi",
+    "text": "def S_MEMREALTIME_vi        : SMEM_Real_vi <0x25, S_MEMREALTIME>;",
+    "class": "SMEM_Real_vi"
+   },
+   {
+    "file": "SMInstructions.td",
+    "line": 1310,
+    "def": "S_MEMREALTIME_gfx10",
+    "text": "def S_MEMREALTIME_gfx10              : SMEM_Real_gfx10<0x025, S_MEMREALTIME>;",
+    "class": "SMEM_Real_gfx10"
+   }
+  ],
+  "V_ADD3_U32": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 805,
+    "def": "V_ADD3_U32",
+    "text": "defm V_ADD3_U32 : VOP3Inst <\"v_add3_u32\", VOP3_Profile<VOP_I32_I32_I32_I32>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2611,
+    "def": "V_ADD3_U32",
+    "text": "defm V_ADD3_U32            : VOP3_Realtriple_gfx11_gfx12_gfx13<0x255, 0x36d>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2853,
+    "def": "V_ADD3_U32",
+    "text": "defm V_ADD3_U32           : VOP3_Real_gfx10<0x36d>;",
+    "class": "VOP3_Real_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3259,
+    "def": "V_ADD3_U32",
+    "text": "defm V_ADD3_U32 : VOP3_Real_vi <0x1ff>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_ALIGNBIT_B32": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 291,
+    "def": "V_ALIGNBIT_B32",
+    "text": "defm V_ALIGNBIT_B32 : VOP3Inst_t16_with_profiles <\"v_alignbit_b32\",",
+    "class": "VOP3Inst_t16_with_profiles"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 301,
+    "def": "V_ALIGNBIT_B32_opsel",
+    "text": "defm V_ALIGNBIT_B32_opsel : VOP3Inst <\"v_alignbit_b32_opsel\", VOP3_Profile<VOP_I32_I32_I32_I32, VOP3_OPSEL>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2568,
+    "def": "V_ALIGNBIT_B32",
+    "text": "defm V_ALIGNBIT_B32        : VOP3_Realtriple_t16_and_fake16_gfx11_gfx12_gfx13<0x216, 0x216, \"v_alignbit_b32\">;",
+    "class": "VOP3_Realtriple_t16_and_fake16_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2832,
+    "def": "V_ALIGNBIT_B32_opsel",
+    "text": "defm V_ALIGNBIT_B32_opsel  : VOP3OpSel_Real_gfx10_with_name<0x14e, \"V_ALIGNBIT_B32_opsel\", \"v_alignbit_b32\">;",
+    "class": "VOP3OpSel_Real_gfx10_with_name"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2985,
+    "def": "V_ALIGNBIT_B32",
+    "text": "defm V_ALIGNBIT_B32    : VOP3_Real_gfx6_gfx7<0x14e>;",
+    "class": "VOP3_Real_gfx6_gfx7"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3168,
+    "def": "V_ALIGNBIT_B32",
+    "text": "defm V_ALIGNBIT_B32     : VOP3_Real_vi <0x1ce>;",
+    "class": "VOP3_Real_vi"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3215,
+    "def": "V_ALIGNBIT_B32_opsel",
+    "text": "defm V_ALIGNBIT_B32_opsel   : VOP3OpSel_Real_gfx9_with_name <0x1ce, \"V_ALIGNBIT_B32_opsel\", \"v_alignbit_b32\">;",
+    "class": "VOP3OpSel_Real_gfx9_with_name"
+   }
+  ],
+  "V_AND_OR_B32": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 806,
+    "def": "V_AND_OR_B32",
+    "text": "defm V_AND_OR_B32 : VOP3Inst <\"v_and_or_b32\", VOP3_Profile<VOP_I32_I32_I32_I32>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2613,
+    "def": "V_AND_OR_B32",
+    "text": "defm V_AND_OR_B32          : VOP3_Realtriple_gfx11_gfx12_gfx13<0x257, 0x371>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2855,
+    "def": "V_AND_OR_B32",
+    "text": "defm V_AND_OR_B32         : VOP3_Real_gfx10<0x371>;",
+    "class": "VOP3_Real_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3261,
+    "def": "V_AND_OR_B32",
+    "text": "defm V_AND_OR_B32 : VOP3_Real_vi <0x201>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_BCNT_U32_B32": [
+   {
+    "file": "VOP2Instructions.td",
+    "line": 1006,
+    "def": "V_BCNT_U32_B32",
+    "text": "defm V_BCNT_U32_B32 : VOP2Inst <\"v_bcnt_u32_b32\", VOP_I32_I32_I32, add_ctpop>;",
+    "class": "VOP2Inst"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2150,
+    "def": "V_BCNT_U32_B32",
+    "text": "defm V_BCNT_U32_B32        : VOP3Only_Realtriple_gfx11_gfx12_gfx13<0x31e, 0x364>;",
+    "class": "VOP3Only_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2478,
+    "def": "V_BCNT_U32_B32",
+    "text": "defm V_BCNT_U32_B32       : VOP3Only_Real_gfx10<0x364>;",
+    "class": "VOP3Only_Real_gfx10"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2589,
+    "def": "V_BCNT_U32_B32",
+    "text": "defm V_BCNT_U32_B32       : VOP2_Real_gfx6_gfx7<0x022>;",
+    "class": "VOP2_Real_gfx6_gfx7"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2852,
+    "def": "V_BCNT_U32_B32",
+    "text": "defm V_BCNT_U32_B32       : VOP2_Real_e64only_vi <0x28b>;",
+    "class": "VOP2_Real_e64only_vi"
+   }
+  ],
+  "V_CVT_PKNORM_U16_F32": [
+   {
+    "file": "VOP2Instructions.td",
+    "line": 1015,
+    "def": "V_CVT_PKNORM_U16_F32",
+    "text": "defm V_CVT_PKNORM_U16_F32 : VOP2Inst <\"v_cvt_pknorm_u16_f32\", VOP_V2I16_F32_F32, AMDGPUpknorm_u16_f32>;",
+    "class": "VOP2Inst"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2483,
+    "def": "V_CVT_PKNORM_U16_F32",
+    "text": "defm V_CVT_PKNORM_U16_F32 : VOP3Only_Real_gfx10<0x369>;",
+    "class": "VOP3Only_Real_gfx10"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2595,
+    "def": "V_CVT_PKNORM_U16_F32",
+    "text": "defm V_CVT_PKNORM_U16_F32 : VOP2_Real_gfx6_gfx7<0x02e>;",
+    "class": "VOP2_Real_gfx6_gfx7"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2858,
+    "def": "V_CVT_PKNORM_U16_F32",
+    "text": "defm V_CVT_PKNORM_U16_F32 : VOP2_Real_e64only_vi <0x295>;",
+    "class": "VOP2_Real_e64only_vi"
+   }
+  ],
+  "V_CVT_PKRTZ_F16_F32": [
+   {
+    "file": "VOP2Instructions.td",
+    "line": 1018,
+    "def": "V_CVT_PKRTZ_F16_F32",
+    "text": "defm V_CVT_PKRTZ_F16_F32 : VOP2Inst <\"v_cvt_pkrtz_f16_f32\", VOP_V2F16_F32_F32, AMDGPUpkrtz_f16_f32>;",
+    "class": "VOP2Inst"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2648,
+    "def": "V_CVT_PKRTZ_F16_F32",
+    "text": "defm V_CVT_PKRTZ_F16_F32  : VOP2_Real_gfx6_gfx7_gfx10<0x02f>;",
+    "class": "VOP2_Real_gfx6_gfx7_gfx10"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2859,
+    "def": "V_CVT_PKRTZ_F16_F32",
+    "text": "defm V_CVT_PKRTZ_F16_F32  : VOP2_Real_e64only_vi <0x296>;",
+    "class": "VOP2_Real_e64only_vi"
+   }
+  ],
+  "V_CVT_PK_U8_F32": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 335,
+    "def": "V_CVT_PK_U8_F32",
+    "text": "defm V_CVT_PK_U8_F32 : VOP3Inst<\"v_cvt_pk_u8_f32\", VOP3_Profile<VOP_I32_F32_I32_I32>, int_amdgcn_cvt_pk_u8_f32>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2584,
+    "def": "V_CVT_PK_U8_F32",
+    "text": "defm V_CVT_PK_U8_F32       : VOP3_Realtriple_gfx11_gfx12_gfx13<0x226>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3001,
+    "def": "V_CVT_PK_U8_F32",
+    "text": "defm V_CVT_PK_U8_F32   : VOP3_Real_gfx6_gfx7_gfx10<0x15e>;",
+    "class": "VOP3_Real_gfx6_gfx7_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3184,
+    "def": "V_CVT_PK_U8_F32",
+    "text": "defm V_CVT_PK_U8_F32    : VOP3_Real_vi <0x1dd>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_DOT2C_F32_F16": [
+   {
+    "file": "VOP2Instructions.td",
+    "line": 1345,
+    "def": "V_DOT2C_F32_F16",
+    "text": "defm V_DOT2C_F32_F16 : VOP2Inst_VOPD<\"v_dot2c_f32_f16\", VOP_DOT_ACC_F32_V2F16, 0xc, \"v_dot2acc_f32_f16\">;",
+    "class": "VOP2Inst_VOPD"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2956,
+    "def": "V_DOT2C_F32_F16",
+    "text": "defm V_DOT2C_F32_F16 : VOP2_Real_DOT_ACC_gfx9<0x37>;",
+    "class": "VOP2_Real_DOT_ACC_gfx9"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2959,
+    "def": "V_DOT2C_F32_F16",
+    "text": "defm V_DOT2C_F32_F16 : VOP2Only_Real_DOT_ACC_gfx10<0x02>;",
+    "class": "VOP2Only_Real_DOT_ACC_gfx10"
+   }
+  ],
+  "V_DOT2_BF16_BF16": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2162,
+    "def": "V_DOT2_BF16_BF16",
+    "text": "defm V_DOT2_BF16_BF16 : VOP3Inst_t16_with_profiles<\"v_dot2_bf16_bf16\", VOP3_DOT_Profile<VOP_BF16_V2BF16_V2BF16_BF16>,",
+    "class": "VOP3Inst_t16_with_profiles"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2628,
+    "def": "V_DOT2_BF16_BF16",
+    "text": "defm V_DOT2_BF16_BF16      : VOP3Dot_Realtriple_t16_and_fake16_gfx11_gfx12<0x267, \"v_dot2_bf16_bf16\">;",
+    "class": "VOP3Dot_Realtriple_t16_and_fake16_gfx11_gfx12"
+   }
+  ],
+  "V_DOT2_F32_BF16": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 845,
+    "def": "V_DOT2_F32_BF16",
+    "text": "defm V_DOT2_F32_BF16 :",
+    "class": null
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3040,
+    "def": "V_DOT2_F32_BF16",
+    "text": "defm V_DOT2_F32_BF16 : VOP3P_Realtriple_gfx11_gfx12<0x1a>;",
+    "class": "VOP3P_Realtriple_gfx11_gfx12"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3286,
+    "def": "V_DOT2_F32_BF16",
+    "text": "defm V_DOT2_F32_BF16 : VOP3P_Real_vi<0x1a>;",
+    "class": "VOP3P_Real_vi"
+   }
+  ],
+  "V_DOT2_F32_F16": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 816,
+    "def": "V_DOT2_F32_F16",
+    "text": "defm V_DOT2_F32_F16 :",
+    "class": null
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3307,
+    "def": "V_DOT2_F32_F16",
+    "text": "defm V_DOT2_F32_F16 : VOP3P_Real_vi <0x23>;",
+    "class": "VOP3P_Real_vi"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3476,
+    "def": "V_DOT2_F32_F16",
+    "text": "defm V_DOT2_F32_F16 : VOP3P_Real_gfx10_gfx11_gfx12_Triple<0x13>;",
+    "class": "VOP3P_Real_gfx10_gfx11_gfx12_Triple"
+   }
+  ],
+  "V_DOT2_I32_I16": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 809,
+    "def": "V_DOT2_I32_I16",
+    "text": "defm V_DOT2_I32_I16 : VOP3PInst<\"v_dot2_i32_i16\",",
+    "class": "VOP3PInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3304,
+    "def": "V_DOT2_I32_I16",
+    "text": "defm V_DOT2_I32_I16 : VOP3P_Real_vi <0x26>;",
+    "class": "VOP3P_Real_vi"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3473,
+    "def": "V_DOT2_I32_I16",
+    "text": "defm V_DOT2_I32_I16 : VOP3P_Real_gfx10 <0x14>;",
+    "class": "VOP3P_Real_gfx10"
+   }
+  ],
+  "V_DOT2_U32_U16": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 811,
+    "def": "V_DOT2_U32_U16",
+    "text": "defm V_DOT2_U32_U16 : VOP3PInst<\"v_dot2_u32_u16\",",
+    "class": "VOP3PInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3305,
+    "def": "V_DOT2_U32_U16",
+    "text": "defm V_DOT2_U32_U16 : VOP3P_Real_vi <0x27>;",
+    "class": "VOP3P_Real_vi"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3474,
+    "def": "V_DOT2_U32_U16",
+    "text": "defm V_DOT2_U32_U16 : VOP3P_Real_gfx10 <0x15>;",
+    "class": "VOP3P_Real_gfx10"
+   }
+  ],
+  "V_DOT4C_I32_I8": [
+   {
+    "file": "VOP2Instructions.td",
+    "line": 1347,
+    "def": "V_DOT4C_I32_I8",
+    "text": "defm V_DOT4C_I32_I8  : VOP2Inst<\"v_dot4c_i32_i8\",  VOP_DOT_ACC_I32_I32>;",
+    "class": "VOP2Inst"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2963,
+    "def": "V_DOT4C_I32_I8",
+    "text": "defm V_DOT4C_I32_I8  : VOP2_Real_DOT_ACC_gfx9<0x39>;",
+    "class": "VOP2_Real_DOT_ACC_gfx9"
+   },
+   {
+    "file": "VOP2Instructions.td",
+    "line": 2964,
+    "def": "V_DOT4C_I32_I8",
+    "text": "defm V_DOT4C_I32_I8  : VOP2Only_Real_DOT_ACC_gfx10<0x0d>;",
+    "class": "VOP2Only_Real_DOT_ACC_gfx10"
+   }
+  ],
+  "V_DOT4_F32_FP8_FP8": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 926,
+    "def": "V_DOT4_F32_FP8_FP8",
+    "text": "defm V_DOT4_F32_FP8_FP8 : VOP3PDOTF8Inst<\"v_dot4_f32_fp8_fp8\", int_amdgcn_dot4_f32_fp8_fp8>;",
+    "class": "VOP3PDOTF8Inst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 2944,
+    "def": "V_DOT4_F32_FP8_FP8",
+    "text": "defm V_DOT4_F32_FP8_FP8 : VOP3P_Realtriple_gfx11_gfx12<0x26>;",
+    "class": "VOP3P_Realtriple_gfx11_gfx12"
+   }
+  ],
+  "V_DOT4_I32_I8": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 831,
+    "def": "V_DOT4_I32_I8",
+    "text": "defm V_DOT4_I32_I8  : VOP3PInst<\"v_dot4_i32_i8\",",
+    "class": "VOP3PInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3055,
+    "def": "V_DOT4_I32_I8",
+    "text": "defm V_DOT4_I32_I8 : VOP3P_Real_SignedDot_gfx11<0x16>;",
+    "class": "VOP3P_Real_SignedDot_gfx11"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3311,
+    "def": "V_DOT4_I32_I8",
+    "text": "defm V_DOT4_I32_I8  : VOP3P_Real_vi <0x28>;",
+    "class": "VOP3P_Real_vi"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3480,
+    "def": "V_DOT4_I32_I8",
+    "text": "defm V_DOT4_I32_I8  : VOP3P_Real_gfx10 <0x16>;",
+    "class": "VOP3P_Real_gfx10"
+   }
+  ],
+  "V_DOT4_I32_IU8": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 869,
+    "def": "V_DOT4_I32_IU8",
+    "text": "defm V_DOT4_I32_IU8 : VOP3PDOTIUInst<\"v_dot4_i32_iu8\", int_amdgcn_sudot4>;",
+    "class": "VOP3PDOTIUInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3037,
+    "def": "V_DOT4_I32_IU8",
+    "text": "defm V_DOT4_I32_IU8  : VOP3P_Real_gfx11_gfx12_gfx13<0x16>;",
+    "class": "VOP3P_Real_gfx11_gfx12_gfx13"
+   }
+  ],
+  "V_DOT4_U32_U8": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 823,
+    "def": "V_DOT4_U32_U8",
+    "text": "defm V_DOT4_U32_U8  : VOP3PInst<\"v_dot4_u32_u8\",",
+    "class": "VOP3PInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3308,
+    "def": "V_DOT4_U32_U8",
+    "text": "defm V_DOT4_U32_U8  : VOP3P_Real_vi <0x29>;",
+    "class": "VOP3P_Real_vi"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3477,
+    "def": "V_DOT4_U32_U8",
+    "text": "defm V_DOT4_U32_U8  : VOP3P_Real_gfx10_gfx11_gfx12_gfx13<0x17>;",
+    "class": "VOP3P_Real_gfx10_gfx11_gfx12_gfx13"
+   }
+  ],
+  "V_DOT8_I32_I4": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 833,
+    "def": "V_DOT8_I32_I4",
+    "text": "defm V_DOT8_I32_I4  : VOP3PInst<\"v_dot8_i32_i4\",",
+    "class": "VOP3PInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3056,
+    "def": "V_DOT8_I32_I4",
+    "text": "defm V_DOT8_I32_I4 : VOP3P_Real_SignedDot_gfx11<0x18>;",
+    "class": "VOP3P_Real_SignedDot_gfx11"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3312,
+    "def": "V_DOT8_I32_I4",
+    "text": "defm V_DOT8_I32_I4  : VOP3P_Real_vi <0x2a>;",
+    "class": "VOP3P_Real_vi"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3481,
+    "def": "V_DOT8_I32_I4",
+    "text": "defm V_DOT8_I32_I4  : VOP3P_Real_gfx10 <0x18>;",
+    "class": "VOP3P_Real_gfx10"
+   }
+  ],
+  "V_LSHL_ADD_U32": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 861,
+    "def": "V_LSHL_ADD_U32",
+    "text": "defm V_LSHL_ADD_U32 : VOP3Inst <\"v_lshl_add_u32\", VOP3_Profile<VOP_I32_I32_I32_I32>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2597,
+    "def": "V_LSHL_ADD_U32",
+    "text": "defm V_LSHL_ADD_U32        : VOP3_Realtriple_gfx11_gfx12_gfx13<0x246, 0x346>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2851,
+    "def": "V_LSHL_ADD_U32",
+    "text": "defm V_LSHL_ADD_U32       : VOP3_Real_gfx10<0x346>;",
+    "class": "VOP3_Real_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3257,
+    "def": "V_LSHL_ADD_U32",
+    "text": "defm V_LSHL_ADD_U32 : VOP3_Real_vi <0x1fd>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_MAD_U32_U24": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 188,
+    "def": "V_MAD_U32_U24",
+    "text": "defm V_MAD_U32_U24 : VOP3Inst <\"v_mad_u32_u24\", VOP3_Profile<VOP_I32_I32_I32_I32, VOP3_CLAMP>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2557,
+    "def": "V_MAD_U32_U24",
+    "text": "defm V_MAD_U32_U24         : VOP3_Realtriple_gfx11_gfx12_gfx13<0x20b>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2974,
+    "def": "V_MAD_U32_U24",
+    "text": "defm V_MAD_U32_U24     : VOP3_Real_gfx6_gfx7_gfx10<0x143>;",
+    "class": "VOP3_Real_gfx6_gfx7_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3156,
+    "def": "V_MAD_U32_U24",
+    "text": "defm V_MAD_U32_U24      : VOP3_Real_vi <0x1c3>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_MFMA_F32_16X16X4F32": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 1422,
+    "def": "V_MFMA_F32_16X16X4F32",
+    "text": "defm V_MFMA_F32_16X16X4F32  : MAIInst<\"v_mfma_f32_16x16x4f32\",  \"F32_F32_X4\",    int_amdgcn_mfma_f32_16x16x4f32>;",
+    "class": "MAIInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3320,
+    "def": "V_MFMA_F32_16X16X4F32",
+    "text": "defm V_MFMA_F32_16X16X4F32  : VOP3P_Real_MFMA <0x45, \"v_mfma_f32_16x16x4_f32\">;",
+    "class": "VOP3P_Real_MFMA"
+   }
+  ],
+  "V_MQSAD_PK_U16_U8": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 394,
+    "def": "V_MQSAD_PK_U16_U8",
+    "text": "defm V_MQSAD_PK_U16_U8 : VOP3Inst <\"v_mqsad_pk_u16_u8\", VOP3_Profile<VOP_I64_I64_I32_I64, VOP3_CLAMP>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2591,
+    "def": "V_MQSAD_PK_U16_U8",
+    "text": "defm V_MQSAD_PK_U16_U8     : VOP3_Real_Base_gfx11_gfx12_gfx13<0x23b>;",
+    "class": "VOP3_Real_Base_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3015,
+    "def": "V_MQSAD_PK_U16_U8",
+    "text": "defm V_MQSAD_PK_U16_U8 : VOP3_Real_gfx6_gfx7_gfx10<0x173>;",
+    "class": "VOP3_Real_gfx6_gfx7_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3193,
+    "def": "V_MQSAD_PK_U16_U8",
+    "text": "defm V_MQSAD_PK_U16_U8  : VOP3_Real_vi <0x1e6>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_MQSAD_U32_U8": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 459,
+    "def": "V_MQSAD_U32_U8",
+    "text": "defm V_MQSAD_U32_U8 : VOP3Inst <\"v_mqsad_u32_u8\", VOPProfileMQSAD>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2592,
+    "def": "V_MQSAD_U32_U8",
+    "text": "defm V_MQSAD_U32_U8        : VOP3_Real_Base_gfx11_gfx12_gfx13<0x23d>;",
+    "class": "VOP3_Real_Base_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2939,
+    "def": "V_MQSAD_U32_U8",
+    "text": "defm V_MQSAD_U32_U8     : VOP3_Real_gfx7_gfx10<0x175>;",
+    "class": "VOP3_Real_gfx7_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3194,
+    "def": "V_MQSAD_U32_U8",
+    "text": "defm V_MQSAD_U32_U8     : VOP3_Real_vi <0x1e7>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_MSAD_U8": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 389,
+    "def": "V_MSAD_U8",
+    "text": "defm V_MSAD_U8 : VOP3Inst <\"v_msad_u8\", VOP3_Profile<VOP_I32_I32_I32_I32, VOP3_CLAMP>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2589,
+    "def": "V_MSAD_U8",
+    "text": "defm V_MSAD_U8             : VOP3_Realtriple_gfx11_gfx12_gfx13<0x239>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3014,
+    "def": "V_MSAD_U8",
+    "text": "defm V_MSAD_U8         : VOP3_Real_gfx6_gfx7_gfx10<0x171>;",
+    "class": "VOP3_Real_gfx6_gfx7_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3191,
+    "def": "V_MSAD_U8",
+    "text": "defm V_MSAD_U8          : VOP3_Real_vi <0x1e4>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_PERM_B32": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 443,
+    "def": "V_PERM_B32",
+    "text": "defm V_PERM_B32 : VOP3Inst <\"v_perm_b32\", VOP3_Profile<VOP_I32_I32_I32_I32>, AMDGPUperm>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2595,
+    "def": "V_PERM_B32",
+    "text": "defm V_PERM_B32            : VOP3_Realtriple_gfx11_gfx12_gfx13<0x244, 0x344>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2849,
+    "def": "V_PERM_B32",
+    "text": "defm V_PERM_B32           : VOP3_Real_gfx10<0x344>;",
+    "class": "VOP3_Real_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3196,
+    "def": "V_PERM_B32",
+    "text": "defm V_PERM_B32         : VOP3_Real_vi <0x1ed>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_PK_FMA_F16": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 175,
+    "def": "V_PK_FMA_F16",
+    "text": "defm V_PK_FMA_F16 : VOP3PInst<\"v_pk_fma_f16\", VOP3P_Profile<VOP_V2F16_V2F16_V2F16_V2F16>, any_fma>;",
+    "class": "VOP3PInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3280,
+    "def": "V_PK_FMA_F16",
+    "text": "defm V_PK_FMA_F16 : VOP3P_Real_vi <0x0e>;",
+    "class": "VOP3P_Real_vi"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3464,
+    "def": "V_PK_FMA_F16",
+    "text": "defm V_PK_FMA_F16     : VOP3P_Real_gfx10_gfx11_gfx12_gfx13<0x0e>;",
+    "class": "VOP3P_Real_gfx10_gfx11_gfx12_gfx13"
+   }
+  ],
+  "V_QSAD_PK_U16_U8": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 456,
+    "def": "V_QSAD_PK_U16_U8",
+    "text": "defm V_QSAD_PK_U16_U8 : VOP3Inst <\"v_qsad_pk_u16_u8\", VOP3_Profile<VOP_I64_I64_I32_I64, VOP3_CLAMP>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2590,
+    "def": "V_QSAD_PK_U16_U8",
+    "text": "defm V_QSAD_PK_U16_U8      : VOP3_Real_Base_gfx11_gfx12_gfx13<0x23a>;",
+    "class": "VOP3_Real_Base_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2938,
+    "def": "V_QSAD_PK_U16_U8",
+    "text": "defm V_QSAD_PK_U16_U8   : VOP3_Real_gfx7_gfx10<0x172>;",
+    "class": "VOP3_Real_gfx7_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3192,
+    "def": "V_QSAD_PK_U16_U8",
+    "text": "defm V_QSAD_PK_U16_U8   : VOP3_Real_vi <0x1e5>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_SAD_U8": [
+   {
+    "file": "VOP3Instructions.td",
+    "line": 330,
+    "def": "V_SAD_U8",
+    "text": "defm V_SAD_U8 : VOP3Inst <\"v_sad_u8\", VOP3_Profile<VOP_I32_I32_I32_I32, VOP3_CLAMP>>;",
+    "class": "VOP3Inst"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2580,
+    "def": "V_SAD_U8",
+    "text": "defm V_SAD_U8              : VOP3_Realtriple_gfx11_gfx12_gfx13<0x222>;",
+    "class": "VOP3_Realtriple_gfx11_gfx12_gfx13"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 2997,
+    "def": "V_SAD_U8",
+    "text": "defm V_SAD_U8          : VOP3_Real_gfx6_gfx7_gfx10<0x15a>;",
+    "class": "VOP3_Real_gfx6_gfx7_gfx10"
+   },
+   {
+    "file": "VOP3Instructions.td",
+    "line": 3180,
+    "def": "V_SAD_U8",
+    "text": "defm V_SAD_U8           : VOP3_Real_vi <0x1d9>;",
+    "class": "VOP3_Real_vi"
+   }
+  ],
+  "V_WMMA_F32_16X16X16_F16": [
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 1800,
+    "def": "V_WMMA_F32_16X16X16_F16",
+    "text": "defm V_WMMA_F32_16X16X16_F16   : WMMAInst<\"_w32\", \"v_wmma_f32_16x16x16_f16\",  VOP_V8F32_V16F16_V16F16_V8F32, int_amdgcn_wmma_f32_16x16x16_f16, VRegSrc_256, WMMARegular, 1>;",
+    "class": "WMMAInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 1811,
+    "def": "V_WMMA_F32_16X16X16_F16",
+    "text": "defm V_WMMA_F32_16X16X16_F16   : WMMAInst<\"_w64\", \"v_wmma_f32_16x16x16_f16\",   VOP_V4F32_V16F16_V16F16_V4F32, int_amdgcn_wmma_f32_16x16x16_f16, VRegSrc_256, WMMARegular, 1>;",
+    "class": "WMMAInst"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 2386,
+    "def": "V_WMMA_F32_16X16X16_F16_w32",
+    "text": "defm V_WMMA_F32_16X16X16_F16_w32     : WMMAInstGFX12<\"v_wmma_f32_16x16x16_f16\",     F32_F16_WMMA_w32, \"_w32\">;",
+    "class": "WMMAInstGFX12"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 2412,
+    "def": "V_WMMA_F32_16X16X16_F16_w64",
+    "text": "defm V_WMMA_F32_16X16X16_F16_w64     : WMMAInstGFX12<\"v_wmma_f32_16x16x16_f16\",     F32_F16_WMMA_w64, \"_w64\">;",
+    "class": "WMMAInstGFX12"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 2791,
+    "def": "V_WMMA_F32_16X16X16_F16_w32",
+    "text": "defm V_WMMA_F32_16X16X16_F16_w32     : VOP3P_Real_WMMA_gfx1170_gfx12 <0x040, F32_F16_WMMA_w32>;",
+    "class": "VOP3P_Real_WMMA_gfx1170_gfx12"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 2803,
+    "def": "V_WMMA_F32_16X16X16_F16_w64",
+    "text": "defm V_WMMA_F32_16X16X16_F16_w64     : VOP3P_Real_WMMA_gfx1170_gfx12w64 <0x040, F32_F16_WMMA_w64>;",
+    "class": "VOP3P_Real_WMMA_gfx1170_gfx12w64"
+   },
+   {
+    "file": "VOP3PInstructions.td",
+    "line": 3067,
+    "def": "V_WMMA_F32_16X16X16_F16",
+    "text": "defm V_WMMA_F32_16X16X16_F16   : VOP3P_Real_WMMA <0x040>;",
+    "class": "VOP3P_Real_WMMA"
+   }
+  ]
+ }
+}

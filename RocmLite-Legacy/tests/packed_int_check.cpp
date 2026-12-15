@@ -45,6 +45,42 @@ static int rocmlite_ref_sdot4(unsigned a, unsigned b, int acc)
 #define ROCMLITE_CHECK_EXPECT_DOT4 0
 #endif
 
+// Same arrangement for the 16-bit dot, which is gfx1031-only: without this the guard's `yes`
+// branch is never compiled anywhere, which the header itself calls out as not being a test.
+// The two references are defined unconditionally -- `short` rather than `int16_t` because the
+// fixed-width headers come in further down this file -- so the checks below can use them whether
+// or not the builtin is being faked.
+static int rocmlite_ref_sdot2(unsigned a, unsigned b, int acc)
+{
+    const long long a0 = static_cast<short>(static_cast<unsigned short>(a & 0xFFFFu));
+    const long long a1 = static_cast<short>(static_cast<unsigned short>(a >> 16));
+    const long long b0 = static_cast<short>(static_cast<unsigned short>(b & 0xFFFFu));
+    const long long b1 = static_cast<short>(static_cast<unsigned short>(b >> 16));
+    return static_cast<int>(static_cast<unsigned>(static_cast<unsigned long long>(a0 * b0 + a1 * b1))
+                            + static_cast<unsigned>(acc));
+}
+
+static unsigned rocmlite_ref_udot2(unsigned a, unsigned b, unsigned acc)
+{
+    const unsigned long long p0 = static_cast<unsigned long long>(a & 0xFFFFu)
+                                  * static_cast<unsigned long long>(b & 0xFFFFu);
+    const unsigned long long p1 = static_cast<unsigned long long>(a >> 16)
+                                  * static_cast<unsigned long long>(b >> 16);
+    return static_cast<unsigned>(p0 + p1) + acc;
+}
+
+#ifdef ROCMLITE_CHECK_WITH_DOT2
+#define __builtin_amdgcn_sdot2(a, b, c, d) rocmlite_ref_sdot2(static_cast<unsigned>(a), \
+                                                              static_cast<unsigned>(b), c)
+#define __builtin_amdgcn_udot2(a, b, c, d) rocmlite_ref_udot2(static_cast<unsigned>(a), \
+                                                              static_cast<unsigned>(b), \
+                                                              static_cast<unsigned>(c))
+#define ROCMLITE_PI_HAS_DOT2_BUILTIN 1
+#define ROCMLITE_CHECK_EXPECT_DOT2 1
+#else
+#define ROCMLITE_CHECK_EXPECT_DOT2 0
+#endif
+
 #include <rocmlite/packed_int.hpp>
 
 #include "dot_scalar.hpp"
@@ -445,6 +481,63 @@ void distance(std::mt19937& rng)
     check("a SAD row sums every dword", rocmlite::pi_sad_row(a, b, 2, 0) == want);
 }
 
+/// The 16-bit dot: the rung that exists on the 6700 XT and not on the 580, and the one this
+/// header was missing until `tools/isa_inventory.py` derived it from LLVM's tables.
+void sixteen_bit(std::mt19937& rng)
+{
+    bool agree = true, best_agree = true, row_agree = true;
+    for(int i = 0; i < 64; ++i)
+    {
+        const unsigned a = rng();
+        const unsigned b = rng();
+        const int acc = static_cast<int>(rng());
+        if(rocmlite::pi_dot_i16x2(a, b, acc) != rocmlite_ref_sdot2(a, b, acc))
+            agree = false;
+        if(rocmlite::pi_dot_i16x2_best(a, b, acc) != rocmlite_ref_sdot2(a, b, acc))
+            best_agree = false;
+        if(rocmlite::pi_dot_u16x2(a, b, acc)
+           != static_cast<int>(rocmlite_ref_udot2(a, b, static_cast<unsigned>(acc))))
+            agree = false;
+    }
+    check("the 16-bit dot matches the 64-bit reference", agree);
+    check("the dot2 instruction path equals the multiply path", best_agree);
+    check("the dot2 path is the one the guard says it is",
+          ROCMLITE_PI_HAS_DOT2_BUILTIN == ROCMLITE_CHECK_EXPECT_DOT2,
+          ROCMLITE_PI_HAS_DOT2_BUILTIN);
+
+    // Field order and signedness, asserted rather than inferred.
+    check("low field is element 0 (a + 1*2 = 3)", rocmlite::pi_dot_i16x2(0x00010002u, 0x00010001u, 0) == 3,
+          rocmlite::pi_dot_i16x2(0x00010002u, 0x00010001u, 0));
+    check("the high half is multiplied, not discarded",
+          rocmlite::pi_dot_i16x2(0x00020000u, 0x00010000u, 0) == 2);
+    check("0xFFFF in the low half is -1, not 65535",
+          rocmlite::pi_dot_i16x2(0x0000FFFFu, 0x00000001u, 0) == -1,
+          rocmlite::pi_dot_i16x2(0x0000FFFFu, 0x00000001u, 0));
+    check("the unsigned twin reads the same field as 65535",
+          rocmlite::pi_dot_u16x2(0x0000FFFFu, 0x00000001u, 0) == 65535,
+          rocmlite::pi_dot_u16x2(0x0000FFFFu, 0x00000001u, 0));
+    // 0x8000 is -32768; two of its squares sum to 2^31, which wraps to INT32_MIN. Asserting the
+    // wrap rather than a saturate is the point: `clamp = false` is the contract every dot here
+    // keeps, and a saturated result would mean the wrong instruction.
+    check("-32768 squared twice is 2^31 and wraps",
+          rocmlite::pi_dot_i16x2(0x80008000u, 0x80008000u, 0) == static_cast<int>(-2147483648LL),
+          rocmlite::pi_dot_i16x2(0x80008000u, 0x80008000u, 0));
+    check("the accumulator wraps modulo 2^32 rather than saturating",
+          rocmlite::pi_dot_i16x2(0x00010001u, 0x00010001u, 0x7FFFFFFF) == -2147483647);
+
+    unsigned w[4] = {0x00010002u, 0x00030004u, 0xFFFFFFFFu, 0x7FFF7FFFu};
+    unsigned x[4] = {0x00010001u, 0x0001FFFFu, 0x00020002u, 0x00010001u};
+    long long want = 0;
+    for(int i = 0; i < 4; ++i)
+        want += static_cast<long long>(static_cast<int16_t>(w[i] & 0xFFFFu))
+                    * static_cast<int16_t>(x[i] & 0xFFFFu)
+                + static_cast<long long>(static_cast<int16_t>(w[i] >> 16))
+                      * static_cast<int16_t>(x[i] >> 16);
+    if(rocmlite::pi_dot_i16_row(w, x, 4, 0) != static_cast<int>(static_cast<unsigned>(want)))
+        row_agree = false;
+    check("a 16-bit dot row equals the pair-at-a-time sum", row_agree, want);
+}
+
 }  // namespace
 
 int main()
@@ -456,6 +549,7 @@ int main()
     eight_bit(rng);
     mixed();
     distance(rng);
+    sixteen_bit(rng);
 
     std::printf("%s: %d checks, %d failures\n", failures ? "FAILED" : "PASSED", checks, failures);
     return failures ? 1 : 0;

@@ -28,10 +28,16 @@
 // Both routes are implemented and asserted equal on random data, because two independent paths to
 // the same number is how a mistake in either of them gets caught.
 //
-// The repack is not free and is not pretending to be: gfx803 has no `v_perm_b32` (that arrives
-// with gfx9), so packing eight nibbles out of eight bytes is a shift/or chain, about two
-// instructions per element. That is why it belongs at load: it is paid once per weight, against a
-// per-token inner loop that would otherwise pay it every time.
+// The repack is not free and is not pretending to be: packing eight nibbles out of eight bytes is
+// a shift/or chain, about two instructions per element. That is why it belongs at load: it is paid
+// once per weight, against a per-token inner loop that would otherwise pay it every time.
+//
+// (An earlier revision justified the chain by saying gfx803 has no `v_perm_b32`. It does -- the
+// instruction is VI-era, `V_PERM_B32 : VOP3_Real_vi` in LLVM's table, and clang exposes
+// `__builtin_amdgcn_perm`. The chain is still right, for a different reason: a *byte* permute
+// cannot gather *nibbles*, so every byte here would still need a shift and a mask. `v_perm_b32`
+// is worth having for byte-level repacking and is listed as unused in `docs/isa-inventory.md`,
+// not used as an excuse.)
 //
 // Exactness and where rounding happens
 // ------------------------------------
@@ -242,8 +248,9 @@ ROCMLITE_PG_DEVICE uint32_t pgHighNibblesAsI8(uint32_t w)
 /// every dot, which is why the check compares against the dequantised reference rather than
 /// against `piRepackI4_32ToQ4_0`.
 ///
-/// The shift/or chain is what gfx803 has: no `v_perm_b32` until gfx9, so this is the honest cost
-/// of the repack.
+/// The shift/or chain is the honest cost of the repack: it gathers *nibbles* out of eight bytes,
+/// and no byte-permute instruction -- `v_perm_b32` included, which this card does have -- can do
+/// that. See the note at the top of this file.
 ROCMLITE_PG_DEVICE uint32_t pgPack8Nibbles(const uint8_t* q, int hi)
 {
     uint32_t out = 0;

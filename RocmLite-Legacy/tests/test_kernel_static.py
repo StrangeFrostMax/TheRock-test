@@ -67,6 +67,8 @@ def strip_comments(text: str) -> str:
 #: Builtins verified to exist in clang, with the LLVM feature that gates each one.
 ALLOWED_BUILTINS = {
     "__builtin_amdgcn_fdot2": "dot10-insts (v_dot2_f32_f16 / v_dot2acc_f32_f16)",
+    "__builtin_amdgcn_sdot2": "dot2-insts (v_dot2_i32_i16)",
+    "__builtin_amdgcn_udot2": "dot2-insts (v_dot2_u32_u16)",
     "__builtin_amdgcn_sdot4": "dot1-insts (v_dot4_i32_i8)",
     "__builtin_amdgcn_udot4": "dot7-insts (v_dot4_u32_u8)",
     "__builtin_amdgcn_sdot8": "dot1-insts (v_dot8_i32_i4)",
