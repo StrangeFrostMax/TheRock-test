@@ -1,0 +1,145 @@
+# RocmLite as a ROCm replacement
+
+The goal: a user on a 6700 XT builds once and points their software at the result instead of
+at stock ROCm — and the features that ROCm has grown for newer hardware either work natively
+or run through an equivalent implementation instead of refusing to build.
+
+This document says what that prefix contains, what each missing hardware feature turns into,
+and where the line between "implemented" and "still theoretical" sits.
+
+---
+
+## 1. What "drop-in" actually means
+
+A ROCm prefix is five things, not one library:
+
+| what software looks for | RocmLite provides it how |
+| --- | --- |
+| `libamdhip64.so`, `libhsa-runtime64.so` | built as-is — gfx1031 is Release-Ready for the runtime |
+| `libhipblaslt.so` + `lib/hipblaslt/*.dat` | **this project**: patched host, generated logic, VALU fallback |
+| `libmiopen.so` + `share/miopen/db` | built as-is for the target (convolution path exists without matrix cores) |
+| headers + `pkg-config`/cmake package files | built as-is; `include/rocmlite/*.hpp` added for the fallback layer |
+| `.info/version`, `hipconfig` | stamped `10.4.0-rocmlite`, so version checks see a coherent ROCm 10.4 prefix |
+
+`tools/sdk_plan.py` composes the build. It is deliberately a plan and not a script that runs
+cmake: every flag it emits is a real `THEROCK_ENABLE_*` in this tree, and every flag that is
+inert without a patch says so.
+
+```bash
+python3 tools/sdk_plan.py --prefix /opt/rocmlite            # print the command
+python3 tools/sdk_plan.py --prefix /opt/rocmlite --write /tmp/plan   # env.sh, version, manifest
+```
+
+```
+cmake -S <TheRock> -B build \
+  -DTHEROCK_ENABLE_ALL=OFF -DTHEROCK_RESET_FEATURES=ON \
+  -DTHEROCK_ENABLE_COMPILER=ON -DTHEROCK_ENABLE_CORE_RUNTIME=ON \
+  -DTHEROCK_ENABLE_HIP_RUNTIME=ON -DTHEROCK_ENABLE_HIP=ON \
+  -DTHEROCK_ENABLE_BLAS=ON -DTHEROCK_ENABLE_FFT=ON -DTHEROCK_ENABLE_RAND=ON \
+  -DTHEROCK_ENABLE_PRIM=ON -DTHEROCK_ENABLE_SPARSE=ON -DTHEROCK_ENABLE_SOLVER=ON \
+  -DTHEROCK_ENABLE_ROCALUTION=ON -DTHEROCK_ENABLE_MIOPEN=ON -DTHEROCK_ENABLE_HIPDNN=ON \
+  -DTHEROCK_ENABLE_RPP=ON -DTHEROCK_ENABLE_RCCL=ON -DTHEROCK_ENABLE_LIBHIPCXX=ON \
+  -DTHEROCK_ENABLE_ROCJPEG=ON -DTHEROCK_ENABLE_ROCDECODE=ON \
+  -DTHEROCK_ENABLE_ROCM_LITE_LEGACY=ON \
+  -DTHEROCK_AMDGPU_TARGETS=gfx1031 \
+  -DCMAKE_INSTALL_PREFIX=/opt/rocmlite \
+  -DhipBLASLt_CMAKE_ARGS=-DROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=ON
+```
+
+Two of those flags are load-bearing in a way that is easy to miss:
+
+* `THEROCK_ENABLE_ROCM_LITE_LEGACY` **does nothing until patch P5 is applied to TheRock**
+  (`apply_patches.py --with therock`). Unpatched, hipBLASLt silently stays excluded for
+  gfx1031 and the "lean stack" is just a lean stack.
+* `hipBLASLt_CMAKE_ARGS=…NONWMMA=ON` needs patch P4 in `rocm-libraries`; without it the option
+  does not exist and the fallback is never compiled.
+
+Then `source /opt/rocmlite/rocmlite-env.sh`. It exports `ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=1`
+(the runtime gate; upstream default is OFF so stock behaviour is preserved),
+`ROCBLASLT_TENSILE_LIBPATH`, `LD_LIBRARY_PATH` and `PATH`. It deliberately does **not** set
+`HSA_OVERRIDE_GFX_VERSION`; that belongs to a specific decision (consuming a prebuilt gfx1030
+payload such as a stock MIOpen DB), and the script leaves it commented with the reason.
+
+---
+
+## 2. What the card cannot do, and what it does instead
+
+Every row is either a real instruction, an implemented substitute in `compat/rocmlite/`, or an
+honest "not available". Nothing in the last column says "fast": this is a correctness and
+availability layer, and optimisation is the next phase.
+
+| latest-ROCm feature | gfx1031 | route |
+| --- | --- | --- |
+| MFMA GEMM (CDNA) | absent | **emulated** — VALU tiling in the hipBLASLt fallback (patch P4 + generated logic) |
+| WMMA / `rocWMMA` (RDNA3+) | absent | **emulated** — `compat/rocmlite/wmma.hpp`: same fragment/load/mma/store model over packed-fp16 VALU |
+| `v_dot2_f32_f16` fp16 dot | not asserted | **emulated** — packed FMA pairs; the dot2 allowlist is opt-in (`--with dot2`) until the assembler is probed |
+| `v_dot4_i32_i8` int8 | absent | **emulated** — `v_mad_u32_u24` byte packing (costlier than dp4a, correct) |
+| fp8 e4m3/e5m2 arithmetic | absent | **emulated** — `compat/rocmlite/numeric.hpp`: per-tensor scaled upcast to fp16, compute, scale back |
+| 2:4 structured sparsity (`hipSPARSELt`) | absent | **emulated** — `compat/rocmlite/sparse24.hpp`: keep compressed, expand into registers, dense VALU GEMM |
+| fast fp64 (CDNA-class rate) | ~1:16 of fp32 | **emulated** — `df64` two-float arithmetic (~48 significant bits), not IEEE double |
+| bf16 dot product | absent | **emulated** — bf16 stored, widened to fp32 for the MAC |
+| `hipTensor` einsum / contraction | excluded | **routed** — contraction lowered to the VALU GEMM path |
+| Composable Kernel fused attention | excluded | **not available** — CK is written against matrix cores; a VALU backend is its own project |
+| `hipSPARSELt` library itself | excluded | **not available** — the *math* is emulated above; the library's API is not |
+| MIOpen convolution, RNN, batchnorm | present | **native** — generic solvers, no WMMA solvers |
+| rocFFT, rocRAND, rocPRIM, rocSPARSE, rocSOLVER, RCCL, RPP, rocJPEG/rocDECODE | present | **native** — built for the target |
+
+The naming sells it short: "emulated" here means a real kernel with correct semantics, not a
+stub. What differs is instruction selection and speed.
+
+---
+
+## 3. The fallback layer, and what is actually verified
+
+`compat/rocmlite/` is header-only and split so the parts that can be checked on a CPU are
+plain C++:
+
+| header | contents | status |
+| --- | --- | --- |
+| `limits.hpp` | per-arch capability macros + `has()` / `route_of()` | compiled and exercised |
+| `numeric.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, per-tensor scaling | **compiled and executed: 788 checks** |
+| `sparse24.hpp` | 2:4 compress/decompress, reference dot | **compiled and executed** (part of the same suite) |
+| `wmma.hpp` | 16x16x16 fragment/load/mma/store over VALU | **algorithm verified on the CPU: 8 checks**; device build unproven |
+
+`tests/test_numeric.py` compiles these with g++ (`-Wall -Wextra -Werror`) and runs them; the
+fp8 decoders are checked against an independent bit-field reference for all 256 codepoints,
+encoders must round-trip every representable value, bf16 against IEEE rounding, `df64` against
+a double reference, and the 2:4 codec against the dense tensor it came from. That is the only
+executed code in this project so far.
+
+What is **not** verified: the device-side `mma_sync` instruction selection, the hipBLASLt
+fallback kernel, and anything requiring a GPU. Gate 1 (`verify/gates.md`) is where those close.
+
+---
+
+## 4. What a user ends up with
+
+```
+/opt/rocmlite/
+  lib/            libhipblaslt.so.1.5*, libmiopen.so*, librocblas.so*, librocfft.so*, ...
+  lib/hipblaslt/  TensileLibrary_*.dat  <- 64 generated logic documents behind them
+  include/        hipblaslt/, miopen/, ... and rocmlite/{limits,numeric,sparse24,wmma}.hpp
+  bin/            hipconfig, hipblaslt-bench, hipblaslt-sequence, ...
+  .info/version   10.4.0-rocmlite
+  rocmlite-env.sh
+  rocmlite-sdk.json   <- exactly which flags, targets and routes produced this prefix
+```
+
+Swap it in with `source /opt/rocmlite/rocmlite-env.sh` for a shell, or prepend `lib/` to the
+loader path for a container. Software that asks ROCm for its version gets `10.4.0-rocmlite`,
+which is the truth: ROCm 10.4.0 sources, with a marked delta.
+
+---
+
+## 5. Where the honesty sits
+
+* No prefix has been produced in this repository's environment: there is no hipcc, no cmake
+  and no GPU here. Everything above is composed from the build graph plus compiled-and-run
+  checks of the CPU-testable parts.
+* "Emulated" implies slower, sometimes much slower — a VALU GEMM on RDNA2 is a fraction of an
+  MFMA part's throughput. That is the accepted trade for having the feature at all.
+* `wmma.hpp` is source-shaped, not ABI-compatible with rocWMMA; code includes it instead of
+  the real header.
+* The optimisation phase — packed intrinsics in `mma_sync`, a `v_dot2` tile for gfx906, a
+  `v_mad_u32_u24` int8 kernel, and a VALU implicit-GEMM convolution — is deliberately not in
+  this round. The numbers to beat do not exist yet.

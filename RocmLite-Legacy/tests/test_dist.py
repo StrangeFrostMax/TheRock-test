@@ -117,6 +117,20 @@ class DistBundleTests(unittest.TestCase):
         self.assertTrue((self.dest / "rocmlite/data/logic_schema_ref.json").is_file())
         self.assertTrue((self.dest / "rocmlite/rocmlite.patch").is_file())
 
+    def test_sdk_pieces_are_installed_in_the_prefix(self):
+        env = self.dest / "rocmlite-env.sh"
+        self.assertTrue(env.is_file(), "the runner must install the environment script")
+        text = env.read_text()
+        self.assertIn(str(self.dest), text, "the prefix token was not substituted")
+        self.assertNotIn("@PREFIX@", text)
+        self.assertIn("ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA", text)
+        self.assertEqual((self.dest / ".info/version").read_text().strip(), "10.4.0-rocmlite")
+        for header in ("limits", "numeric", "sparse24", "wmma"):
+            self.assertTrue((self.dest / "include/rocmlite" / f"{header}.hpp").is_file(), header)
+        sdk = json.loads((self.dest / "rocmlite/rocmlite-sdk.json").read_text())
+        self.assertEqual(sdk["edition"], "RocmLite")
+        self.assertEqual(sdk["targets"], ["gfx1031"])
+
     def test_refuses_to_overwrite_an_existing_build(self):
         again = subprocess.run(
             ["bash", str(DIST / "build_rocmlite.sh"), str(self.dest)],

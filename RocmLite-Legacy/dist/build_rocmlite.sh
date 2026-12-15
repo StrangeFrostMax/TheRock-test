@@ -56,6 +56,18 @@ cp -a "$here/rocmlite/." "$dest/rocmlite/"
 cp "$here/rocmlite.patch" "$dest/rocmlite/rocmlite.patch"
 cp "$here/MANIFEST.final.sha256" "$dest/rocmlite/MANIFEST.final.sha256"
 
+if [ -f "$here/rocmlite/sdk/rocmlite-env.sh" ]; then
+    sed "s|@PREFIX@|$dest|g" "$here/rocmlite/sdk/rocmlite-env.sh" > "$dest/rocmlite-env.sh"
+    chmod +x "$dest/rocmlite-env.sh"
+    mkdir -p "$dest/.info"
+    cp "$here/rocmlite/sdk/.info/version" "$dest/.info/version"
+    cp "$here/rocmlite/sdk/rocmlite-sdk.json" "$dest/rocmlite/rocmlite-sdk.json"
+fi
+if [ -d "$here/rocmlite/compat/rocmlite" ]; then
+    mkdir -p "$dest/include"
+    cp -a "$here/rocmlite/compat/rocmlite" "$dest/include/"
+fi
+
 n_logic=$(find "$dest/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full" \
               -name '*_RocmLite.yaml' 2>/dev/null | wc -l)
 echo
@@ -63,6 +75,9 @@ echo "RocmLite code base ready: $dest"
 echo "  patched sources : projects/hipblaslt/{library,tensilelite}"
 echo "  logic libraries : $n_logic generated documents"
 echo "  tools + records : $dest/rocmlite  (see rocmlite/README.md)"
+echo "  fallback headers: $dest/include/rocmlite/*.hpp"
+echo "  version stamp   : $dest/.info/version ($(cat "$dest/.info/version" 2>/dev/null || echo missing))"
+echo "  environment     : source $dest/rocmlite-env.sh"
 echo
 echo "Next (needs a real ROCm toolchain):"
 echo "  cmake -S projects/hipblaslt -B build -DGPU_TARGETS=gfx1031;gfx906;gfx900;gfx803"
