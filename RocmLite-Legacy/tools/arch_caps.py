@@ -575,6 +575,37 @@ INT_PRIMITIVES: Dict[str, Dict[str, object]] = {
         "substitute": "4 x v_mul_i32_i24 + 3 v_add_u32",
         "note": "the same function behind the device guard; gfx803 never takes the instruction",
     },
+    "pi_dot_i16x2": {
+        "cap": "dot2_i16",
+        "native": ("v_dot2_i32_i16", 2),
+        "substitute": "2 x v_mul_i32_i16 + 1 v_add_u32",
+        "note": "int16 x int16 into a wrapping int32: the rung between int8 dot and fp16, and "
+                "the one gfx803 has no instruction for",
+    },
+    "pi_dot_i16x2_best": {
+        "cap": "dot2_i16",
+        "native": ("v_dot2_i32_i16", 2),
+        "substitute": "pi_dot_i16x2",
+        "note": "the instruction where dot2-insts is enabled, the arithmetic where it is not",
+    },
+    "pi_dot_u16x2": {
+        "cap": "dot2_u16",
+        "native": ("v_dot2_u32_u16", 2),
+        "substitute": "2 x v_mul_u32_u16 + 1 v_add_u32",
+        "note": "the unsigned twin, for Q15 activations that are already offset",
+    },
+    "pi_dot_u16x2_best": {
+        "cap": "dot2_u16",
+        "native": ("v_dot2_u32_u16", 2),
+        "substitute": "pi_dot_u16x2",
+        "note": "same switch, unsigned",
+    },
+    "pi_dot_i16_row": {
+        "cap": "dot2_i16",
+        "native": ("v_dot2_i32_i16", 2),
+        "substitute": "pi_dot_i16x2 per dword",
+        "note": "a row of 16-bit dots: the loop a 16-bit GEMV is built from",
+    },
     "pi_sad_u8x4": {
         "families": ("GCN4", "GCN5", "GCN5.1"),
         "native": ("v_sad_u8", 0),

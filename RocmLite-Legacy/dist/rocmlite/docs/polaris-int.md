@@ -34,7 +34,7 @@ wrong wave width — and its bookkeeping is in `docs/navi22.md`. The matvec in
 `compat/rocmlite/navi_gemv.hpp`, and the two are compared row for row by
 `tests/navi_gemv_check.cpp` rather than assumed to agree.
 
-The header is seventeen functions in all, and every one of them is in the ledger
+The header is twenty-two functions in all, and every one of them is in the ledger
 (`tools/arch_caps.py`'s `INT_PRIMITIVES`, printed by `arch_caps.py --target gfx803`):
 
 | group | functions |
@@ -45,6 +45,7 @@ The header is seventeen functions in all, and every one of them is in the ledger
 | 4-bit | `pi_unpack_i4x8`, `pi_dot_i4x8`, `pi_unpack_i4x8_to_bytes` |
 | mixed | `pi_dot_i4x8_i8x8`, `pi_dot_i4x8_i8x8_best` (the guarded entry point) |
 | 8-bit | `pi_dot_i8x4`, `pi_dot_i8x4_best` (the guarded entry point) |
+| 16-bit | `pi_dot_i16x2`, `pi_dot_i16x2_best`, `pi_dot_u16x2`, `pi_dot_u16x2_best`, `pi_dot_i16_row` |
 | distance | `pi_sad_u8x4`, `pi_sad_row` |
 
 ## The products, and what each costs
@@ -57,6 +58,8 @@ The header is seventeen functions in all, and every one of them is in the ledger
 | `pi_dot_i4x8_i8x8` | 8 four-bit weights × 8 int8 activations | 8 × `v_mad_i32_i24` | 8 |
 | `pi_dot_i4x8_i8x8_best` | the same function, choosing per card | 2 × `v_dot4_i32_i8` after widening the nibbles (gfx1031); 8 × `v_mad_i32_i24` (gfx803) | 8 |
 | `pi_dot_i8x4` | 4 int8 products — the function `v_dot4_i32_i8` computes | 4 × `v_mul_i32_i24` + 3 adds | 4 |
+| `pi_dot_i16x2` | 2 int16 products, the rung `v_dot2_i32_i16` computes | 2 × `v_mul_i32_i16` + 1 add | 2 |
+| `pi_dot_u16x2` | the unsigned twin | 2 multiplies + 1 add | 2 |
 | `pi_sad_u8x4` | Σ|a−b| over four bytes | native (`v_sad_u8`) | — (a distance) |
 
 `pi_dot_i4x8_i8x8` is the one primitive no dot instruction computes directly: mixed 4-bit by int8
@@ -65,6 +68,14 @@ to. On the 6700 XT it is *reachable through* the dot instruction — widen the n
 two `v_dot4_i32_i8` — which is why the entry point is `_best` and why the widening costs roughly
 what the instruction saves. Whether it is worth taking is a cycle count nobody here has, so
 `docs/navi22.md` lists it as a measurement rather than claiming it as a win.
+
+The 16-bit rows are the parity case, and they are here for a reason worth stating: `gfx1031` has
+`v_dot2_i32_i16` (`dot2-insts`) and gfx803 has nothing of the kind, so the 16-bit rung would have
+been a primitive that existed on one card and quietly did not on the other. It exists in both
+implementations — the instruction where the card has it, two multiplies and an add where it does
+not — and the check runs both, with the builtin faked so the instruction branch is executed rather
+than only compiled. `docs/isa-inventory.md` records the ledger: 33 capabilities, and the 16-bit dot
+is one of the few where the two cards differ by an instruction rather than by a width.
 
 Read that table as a bandwidth argument, because that is what it is on this part. A dot4 part gets
 4 products per instruction *and* 4 values per dword. The 580 gets 4 products per instruction *from

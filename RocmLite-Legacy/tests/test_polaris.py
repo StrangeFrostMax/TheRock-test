@@ -371,7 +371,7 @@ int main() { return 0; }
         sentence that advertises it.
         """
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for suite, count in (("packed_int_check", 35), ("polaris_gemv_check", 211),
+        for suite, count in (("packed_int_check", 45), ("polaris_gemv_check", 211),
                              ("polaris_tile_check", 1280), ("polaris_lds_check", 271)):
             self.assertRegex(readme, rf"{count} checks",
                              f"README.md never claims the {suite} count ({count})")

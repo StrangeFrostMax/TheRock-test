@@ -179,6 +179,25 @@ class FallbackCompileTests(unittest.TestCase):
         count = int(run.stdout.strip().split(":")[1].split()[0])
         self.assertGreaterEqual(count, 50, "the emulated GEMM suite lost checks")
 
+    def test_the_dot_instruction_paths_are_executed_not_just_compiled(self):
+        """The `_best` branches are guarded by `__has_builtin`, which is false here.
+
+        A guard whose taken branch never runs anywhere proves nothing -- the header says as much
+        ("a guard that is only ever compiled on a machine nobody has is not tested at all"), and
+        until now that was true of the int8 and int4 dot paths: the fake-builtin build existed but
+        nothing in the suite invoked it. This builds the same source with an independent
+        implementation of `sdot4`/`udot4`/`sdot2`/`udot2` substituted for the builtins and runs
+        all 45 checks through the instruction paths, so the branch the 6700 XT would take is
+        executed on this CPU.
+        """
+        run = self._build_and_run("packed_int_check.cpp",
+                                  ["-I", str(ROOT / "runtime"),
+                                   "-DROCMLITE_CHECK_WITH_DOT4", "-DROCMLITE_CHECK_WITH_DOT2"])
+        self.assertIn("PASSED", run.stdout)
+        self.assertIn("0 failures", run.stdout)
+        count = int(run.stdout.strip().split(":")[1].split()[0])
+        self.assertGreaterEqual(count, 40, "the packed-int suite lost checks")
+
     def test_every_documented_attention_capability_has_a_named_check(self):
         """A pass count is not a list of what ran (AMD-Ecosystem/moat, references/validation.md).
 

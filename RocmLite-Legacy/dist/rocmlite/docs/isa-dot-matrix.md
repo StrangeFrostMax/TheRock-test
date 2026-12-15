@@ -27,13 +27,22 @@ source. Nothing here is confirmed by a GPU we ran.
 | instruction | builtin | requires | gfx803 | gfx900/90c | gfx906 | gfx10.1 | **gfx10.3 (gfx1031)** | gfx11 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `v_dot2_f32_f16` | `__builtin_amdgcn_fdot2` | `dot10-insts` | no | no | yes | yes | **yes** | yes |
-| `v_dot2_i32_i16` / `u32_u16` | (no dedicated builtin) | `dot2-insts` | no | no | yes | yes | **yes** | yes |
+| `v_dot2_i32_i16` / `u32_u16` | `__builtin_amdgcn_sdot2` / `udot2` | `dot2-insts` | no | no | yes | yes | **yes** | yes |
 | `v_dot4_i32_i8` | `__builtin_amdgcn_sdot4` | `dot1-insts` | no | no | yes | yes | **yes** | yes |
 | `v_dot4_u32_u8` | `__builtin_amdgcn_udot4` | `dot7-insts` | no | no | yes | yes | **yes** | yes |
 | `v_dot8_i32_i4` | `__builtin_amdgcn_sdot8` | `dot1-insts` | no | no | yes | yes | **yes** | yes |
 | `v_dot8_u32_u4` | `__builtin_amdgcn_udot8` | `dot7-insts` | no | no | yes | yes | **yes** | yes |
 | `v_dot4_i32_iu8` (mixed sign) | `__builtin_amdgcn_sudot4` | `dot8-insts` | no | no | no | no | **no** | yes |
 | `v_dot8_i32_iu4` (mixed sign) | `__builtin_amdgcn_sudot8` | `dot8-insts` | no | no | no | no | **no** | yes |
+
+**One cell of this table was wrong, and it cost a build.** The `v_dot2_i32_i16` row used to say
+"(no dedicated builtin)". LLVM's `IntrinsicsAMDGPU.td` lists `int_amdgcn_sdot2` and
+`int_amdgcn_udot2` with `ClangBuiltin<"__builtin_amdgcn_sdot2">` and `..._udot2`, lowering onto
+`V_DOT2_I32_I16` / `V_DOT2_U32_U16`, which `FeatureISAVersion10_3_0` enables with `dot2-insts`.
+So the 16-bit dot is reachable from HIP and was simply never used here; it is now
+`pi_dot_i16x2` / `pi_dot_u16x2` in `compat/rocmlite/packed_int.hpp`, executed on the host with the
+builtin faked so the instruction branch runs. `tools/isa_inventory.py` derives this row from the
+tables instead of from prose.
 
 The gfx10.1 column is marked from `FeatureISAVersion10_1_0`'s intent, not from a table this
 project fetched; `tools/arch_caps.py` keeps gfx1010 at "unverified" for exactly that reason.
