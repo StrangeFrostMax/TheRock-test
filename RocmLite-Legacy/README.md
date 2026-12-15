@@ -71,6 +71,39 @@ against a reference — the only kind of claim here that involved an execution.
 `[needs-runtime]` means the code is written and reviewed but has never been through a
 compiler or a GPU in this environment, and no build log is claimed for it.
 
+## What this is, and what it is measured against
+
+Two consumer GPUs that no current ROCm stack targets well, and the smallest honest thing that makes
+them usable: a VALU-only fallback for `hipBLASLt`, a patch set that routes to it on gfx1031, and a
+freestanding library for gfx803 — which is in no TheRock target table at all.
+
+The premise is that **a claim is only worth what it is pinned to**. Every statement in this
+repository is anchored to a source that can be fetched and re-hashed, and each one has a `--tree`
+mode that re-reads the real checkout instead of trusting the transcript. Seven references, none of
+them remembered:
+
+| reference | pinned at | what it decides | recorded in | re-check |
+| --- | --- | --- | --- | --- |
+| **rocm-libraries** (TheRock submodule) | `702906f4c0383fb294c4963f63a81b7865a71f35`, `projects/hipblaslt` | the four files the patcher edits, and the rocBLASLt ABI the dispatcher reads | `data/rocblaslt-abi.json` (per-file sha256), `tools/rll_patches.py` | `tools/abi_contract.py --tree <dir>`, `tools/apply_patches.py --tree <dir> --check` |
+| **LLVM** `AMDGPU/*.td` + `IntrinsicsAMDGPU.td` | `5141d68050960d83addb945e08b3408fe1f1a1ca` | which instruction and feature each of the two cards actually has — 33 capabilities, 189 builtins | `data/isa-transcript.json` (per-file sha256) | `tools/isa_inventory.py --tree <dir>` |
+| **ROCm/HIP** `include/hip/library_types.h` | the commit that last touched it, recorded per file | `hipDataType`, which rocm-libraries does not carry | `data/rocblaslt-abi.json` provenance | the same `--tree` |
+| **ggml / llama.cpp** block formats | the on-disk layout, not a pin: `block_q4_0` is 18 bytes, `block_q8_0` 34 | the kernels consume *those* blocks; no new quantisation format is invented | `compat/rocmlite/polaris_gemv.hpp`, `runtime/gguf_gemm.hpp` | the codec round-trip checks |
+| **Tensile logic schema** | 5.0.0, `library_type = Equality`, `perf_metric = DeviceEfficiency` | the shape of the 72 generated solution documents | `data/logic_schema_ref.json` | `tools/gen_logic_suite.py --dry-run` |
+| **AMD-Ecosystem/moat** | the wave-class table (`gfx8`/`gfx9` → wave64, `gfx10+` → wave32) and its fault catalogue | the wave width of every kernel, and which static faults are gates here | `tools/arch_caps.py`, `tools/wave_audit.py`, `docs/wave-size.md` | `tools/wave_audit.py --arches` |
+| **TheRock** `BUILD_TOPOLOGY.toml` + `SUPPORTED_GPUS.md` | the tree's own target table | gfx1031 is built by TheRock, gfx803 is not — which is why one card gets the stack and the other a fallback `.so` | `tools/check_target_support.py`, `tools/sdk_plan.py` | its 13 tests |
+
+Three consequences of pinning rather than remembering, and they are the reason this README is long:
+
+- **A pin can be re-read, so a claim can be re-tested.** `setup_reference_tree.sh` and
+  `setup_llvm_subset.sh` fetch the slices; `docs/pending.md` names both, and the checks they unlock
+  are the strongest evidence here.
+- **A pin can be wrong, and the wrongness is recorded.** Two claims were found false while building
+  the ISA inventory — `v_dot2_i32_i16` "has no builtin", and gfx803 "has no `v_perm_b32`" — and both
+  are written down as corrections rather than quietly fixed.
+- **What a pin cannot settle is said out loud.** No pin says how fast anything runs. There is no
+  GPU, no `hipcc` and no timing in this tree; `docs/pending.md` lists every check that needs one,
+  and `docs/hardware-todo.md` is the plan for the session that has them.
+
 ## Which card, on which platform
 
 Both cards are supported by everything in `compat/`, `runtime/` and `tools/`. What differs is
@@ -101,7 +134,7 @@ fail).
 #    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
 python3 -m pip install --user pyyaml
 
-# 1. Everything that runs without a GPU: 308 tests, including the C++ checks below.
+# 1. Everything that runs without a GPU: 315 tests, including the C++ checks below.
 python3 -m unittest discover -s tests -t tests
 
 # 2. The C++ suites, one by one, exactly as the test runner builds them.
@@ -403,6 +436,8 @@ docs/navi22.md       the 6700 XT's page: dot2/dot4/dot8, what each primitive cos
                      deliberately absent (bf16, matrix cores)
 docs/pending.md      every check that skips here and every conditional next step the pages
                      state, with the reason and the way to run it -- generated, so it cannot drift
+docs/hardware-todo.md  the session plan for the two cards: assess, fix, build, tune, with the
+                     decision rule written before each measurement and a blank record table
 docs/isa-inventory.md  what the two cards' ISAs offer, capability by capability, and which of it
                      this repository uses: evidence, builtin reachability, and the five things
                      worth using next — with the two false claims this page found recorded in it
