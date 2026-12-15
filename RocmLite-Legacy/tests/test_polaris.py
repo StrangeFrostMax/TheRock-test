@@ -9,7 +9,10 @@ Four things are checked here, and each one is a failure mode this edition has al
     builtin macro, so the check does not depend on having hipcc;
   * two mutations of the shipped header fail the specific check that names what they broke.
 
-The eighth check is about prose: `docs/polaris-int.md` must list the primitives that exist.
+The last two are about the other half of the card: `compat/rocmlite/polaris_gemv.hpp` runs the
+matvec the wave actually executes (`tests/polaris_gemv_check.cpp`), and the block layout it reads
+must be the same 18/34-byte layout the runtime GEMM writes -- asserted against that header's own
+structs rather than against a comment.
 """
 
 from __future__ import annotations
@@ -194,6 +197,44 @@ class IntegerEngineTests(unittest.TestCase):
                    "-Wno-unknown-pragmas", f"-I{STUB}", f"-I{COMPAT}", f"-I{RUNTIME}", str(src)]
             run = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_the_matvec_and_the_runtime_agree_on_the_block_layout(self) -> None:
+        """`piBlockQ4_0` and `rllBlockQ4_0` are the same bytes on disk.
+
+        Two headers describe ggml's formats: the standalone `compat/rocmlite/polaris_gemv.hpp`,
+        which is what ships to a machine with no ROCm, and `runtime/gguf_gemm.hpp`, which is what
+        the fused-dequant GEMM reads. They were written separately. If they ever disagree by a
+        field, the kernel decodes garbage -- and the check is cheap enough to keep.
+        """
+        probe = r"""
+#include <cstddef>
+#include "polaris_gemv.hpp"
+#include "gguf_gemm.hpp"
+static_assert(sizeof(rocmlite::piBlockQ4_0) == sizeof(rocblaslt_nonwmma::rllBlockQ4_0),
+              "q4_0 block size differs between the matvec and the runtime");
+static_assert(sizeof(rocmlite::piBlockQ8_0) == sizeof(rocblaslt_nonwmma::rllBlockQ8_0),
+              "q8_0 block size differs between the matvec and the runtime");
+static_assert(offsetof(rocmlite::piBlockQ4_0, qs) == offsetof(rocblaslt_nonwmma::rllBlockQ4_0, qs),
+              "the nibble array is not where the runtime puts it");
+static_assert(offsetof(rocmlite::piBlockQ8_0, qs) == offsetof(rocblaslt_nonwmma::rllBlockQ8_0, qs),
+              "the byte array is not where the runtime puts it");
+static_assert(rocmlite::PG_QK == rocblaslt_nonwmma::RLL_QK4_0,
+              "the two headers quantise into blocks of different sizes");
+int main() { return 0; }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "layout.cpp"
+            src.write_text(probe, encoding="utf-8")
+            cmd = [compiler(), "-std=c++17", "-fsyntax-only", f"-I{COMPAT / 'rocmlite'}",
+                   f"-I{RUNTIME}", str(src)]
+            run = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_the_doc_names_the_matvec_entry_points(self) -> None:
+        """The page that describes the 580's kernels names the functions that exist."""
+        text = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
+        for name in ("piGemvRowQ4_0", "piRepackQ4_0ToI4_32", "piSadRowQ8", "piQuantiseRowQ8_0"):
+            self.assertIn(name, text, f"docs/polaris-int.md does not mention {name}")
 
     def test_the_doc_names_every_primitive(self) -> None:
         doc = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")

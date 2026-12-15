@@ -41,15 +41,21 @@ The header is fourteen functions in all, and every one of them is in the ledger
 | 8-bit | `pi_dot_i8x4`, `pi_dot_i8x4_best` (the guarded entry point) |
 | distance | `pi_sad_u8x4`, `pi_sad_row` |
 
-## The four primitives, and what each is for
+## The products, and what each costs
 
 | primitive | function | on gfx803 | products per instruction |
 | --- | --- | --- | --- |
 | `pi_binary_dot32` | Σ over 32 positions of ±1·±1, from `xnor` + popcount | native (`v_bcnt_u32_b32`) | **32** |
 | `pi_dot_i2x16` | 16 two-bit weights × 16 two-bit activations | 16 × `v_mad_i32_i24` | 16 |
 | `pi_dot_i4x8` | 8 four-bit products, unpack-first to int8 | 8 × `v_mad_i32_i24` | 8 |
+| `pi_dot_i4x8_i8x8` | 8 four-bit weights × 8 int8 activations | 8 × `v_mad_i32_i24`, and the same on the 6700 XT | 8 |
 | `pi_dot_i8x4` | 4 int8 products — the function `v_dot4_i32_i8` computes | 4 × `v_mul_i32_i24` + 3 adds | 4 |
 | `pi_sad_u8x4` | Σ|a−b| over four bytes | native (`v_sad_u8`) | — (a distance) |
+
+`pi_dot_i4x8_i8x8` is the one primitive no dot instruction on either card computes: mixed 4-bit by
+int8 is what a quantised matvec needs, and both cards pay eight multiplies for it. That is the
+sense in which the 580's *matvec* is not slower than the 6700 XT's — the 6700 XT's advantage shows
+up in fp16 and int8 GEMV, not in 4-bit-weight matvec.
 
 Read that table as a bandwidth argument, because that is what it is on this part. A dot4 part gets
 4 products per instruction *and* 4 values per dword. The 580 gets 4 products per instruction *from
@@ -85,6 +91,54 @@ measured-versus-argued split, and nothing in this repository has been timed.
   knows `__builtin_amdgcn_sdot4`; it does not say gfx803 can execute it. The header turns the
   instruction path off for gfx803/gfx900 explicitly, so a fat binary cannot take it there.
 
+## The kernel that runs on it
+
+`compat/rocmlite/polaris_gemv.hpp` is the matvec a wave would actually execute: one wave (`PG_WAVE`
+= 64) per output row, lane `l` taking blocks `l, l+64, ...`, and an LDS tree reducing the 64
+partials at the end. It is plain C++ on the host, so `tests/polaris_gemv_check.cpp` runs the
+same source the device would — 211 checks, all of them comparisons against references written from
+the format definitions rather than from the header.
+
+| entry point | what it does |
+| --- | --- |
+| `piQuantiseRowQ8_0` | fp32 activations to int8 with one fp16 scale per 32; the scale it *stores* is the scale it divided by, so a reconstruction can never be off by two rounding decisions at once |
+| `piDotBlockQ4_0Q8_0` | one 32-element block in the on-disk layout: four `pi_dot_i8x4`, 32 multiplies |
+| `piRepackQ4_0ToI4_32` | the on-disk layout to the one the primitive wants, **at load**, not per token |
+| `piDotBlockI4_32Q8_0` | the repacked block: four `pi_dot_i4x8_i8x8`, 32 multiplies and no unpacking |
+| `piGemvRowQ4_0` / `piGemvRowI4_32` | the whole row, per lane, plus the LDS-tree reduction |
+| `piWaveReduceLds` / `piWaveReduceLdsU` | the reduction itself: six halvings through a 64-float LDS scratch, one barrier per halving |
+| `piGemvRowSiluQ4_0` | the same with the activation applied before the store, so the accumulator never reaches memory |
+| `piSadRowQ8` / `piSadScoreAll` | the `v_sad_u8` distance kernel and the scan over a database |
+
+Three things about it are worth stating plainly, because each is a place where a plausible
+implementation is wrong:
+
+* **q4_0's nibble is biased, not two's complement.** The pattern `n` means `n - 8`; the primitive
+  reads a four-bit field as two's complement. The rebase is a XOR with 8 — and the *sign test* has
+  to come from the biased field (negative means bit 3 clear), which is the exact opposite of the
+  test two's complement needs. Both directions are wrong by a constant if either is got wrong, and
+  both are checked against the dequantised reference.
+* **Byte-parallel arithmetic cannot carry.** Rebasing four nibbles at once with `+ 0xF8` per byte
+  looks right and borrows across the byte boundary for every field holding 8 or more. The version
+  that ships is an XOR plus an OR with a mask built from bit 3, so no field can affect its
+  neighbour.
+* **The activation scale is a real error term.** The integer dot is exact; the fp32 scale multiply
+  and the int8 quantisation are not. The check asserts the row's error against the bound that
+  quantisation implies (`sum |w_i| x 0.5 x d_block`) instead of an arbitrary percentage, because
+  a row of cancelling terms can have a large *relative* error while every element is inside half a
+  step.
+
+The reduction is an LDS tree rather than a wave shuffle, and not for taste: `wave_audit.py`
+refuses `__shfl_*` in device sources because those constructs change meaning between a 64-lane and
+a 32-lane part, and this repository emits code for both. The tree costs six `s_barrier`s per row —
+workgroup-wide, and on a row of a few hundred instructions that is affordable, while on a short row
+it would not be. A shuffle-based reduction is faster and is what a gfx803-only build should use;
+it is recorded here as an open item rather than smuggled in behind a width only one card in the
+tree has.
+
+The one thing the host cannot reach is that tree, which exists only under HIPCC: the per-lane
+accumulations it reduces are checked, and the tree itself is not counted as verified anywhere.
+
 ## Where each of the six avenues stands
 
 The proposal listed six directions. This is what exists, what is refused, and what is next — in
@@ -93,11 +147,11 @@ this repository's terms, not in ambition:
 | avenue | state |
 | --- | --- |
 | A. packed integer arithmetic | **implemented**: binary/2-bit/4-bit/int8 primitives and SAD, executed on the host against independent references. The int8 and int4 products are VALU arithmetic here, and the ledger says so per target. |
-| B. multi-operation vector kernels | **partly**: the fused dequant-and-multiply (`runtime/gguf_gemm.hpp`) is one kernel that unpacks, multiplies, accumulates and scales, at rung `FMA` on this card. Bias/activation fusion exists in the convolution (`compat/rocmlite/conv.hpp`) and the epilogue kernel. Q5_K/Q6_K are not written. |
-| C. wavefront-level cooperation | **partly**: the convolution and GEMM take the wave size and pick a 64-lane tile; a wave64 reduction primitive (LDS tree + `DPP`) is not written. |
+| B. multi-operation vector kernels | **implemented at GEMV scale**: `polaris_gemv.hpp` decodes a 4-bit block, multiplies, accumulates and can apply the activation before the store, in one pass; `runtime/gguf_gemm.hpp` does the same for the batched case at rung `FMA`. Bias/activation fusion also exists in the convolution (`compat/rocmlite/conv.hpp`). Q5_K/Q6_K are not written, and down-projection-plus-residual — the fusion that would actually matter — is not either. |
+| C. wavefront-level cooperation | **partly**: the matvec is row-per-wave with a 64-lane reduction through an LDS tree, and the convolution and GEMM take the wave size and pick a 64-lane tile. A `DPP`-based tree (which would remove most of the barriers) is not written, and neither is a cross-wave reduction for a tile that needs one. |
 | D. sparse and conditional computation (MoE) | **not written**. 2:4 compression exists (`compat/rocmlite/sparse24.hpp`) and would halve weight bandwidth; expert routing, gather and dispatch do not exist. |
 | E. GPU-assisted CPU inference | **exists as a plan, not as code**: `docs/sdk.md` §4a and the framework route record what runs where. The split itself is an integration job against llama.cpp or an engine, and has not been done. |
-| F. non-standard operations | **primitive level only**: `pi_sad_u8x4`/`pi_sad_row` and the binary dot are the vector-similarity and BNN substrates. ANN search, hashing, and speculative verification are not written. |
+| F. non-standard operations | **kernel level for distance, primitive level for the rest**: `piSadRowQ8` and `piSadScoreAll` score a database against a query with `v_sad_u8` and `piTopKSmallest` selects, all host-checked; the binary dot is the BNN substrate. An ANN index, hashing and speculative verification are not written. |
 
 ## What to measure first (and what would make this page change)
 
@@ -114,6 +168,11 @@ number on this page is an instruction count:
    that fusion is worth anything on a part with no dot.
 5. **`v_sad_u8` distance** versus a subtract-abs-sum loop: if the instruction is not faster, the
    retrieval avenue loses its substrate.
+6. **The matvec's two weight layouts against each other**: the repacked layout is half the
+   instructions per block, and whether that shows up at all depends on whether the kernel is
+   bandwidth-bound — which is the whole argument for the packing. A 0.5B-parameter model's GEMV
+   is the fixture; if the repack does not help, the unpack-first route is the one to ship, because
+   it costs an 18-byte block and no load-time pass.
 
 `docs/gates.md` says what each gate proves; a 580 gate that reports `runnable` without these
 numbers is a build check, not a performance result.

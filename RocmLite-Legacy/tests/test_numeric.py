@@ -27,6 +27,8 @@ CASES = (
     ("kernel_model_check.cpp", ["-I", str(ROOT / "runtime")], "fp16 dot2 and int8/int4 dot models, with mutation checks"),
     ("gguf_gemm_check.cpp", ["-I", str(ROOT / "runtime")], "fused dequant GEMM: three rungs, each inside its own bound"),
     ("packed_int_check.cpp", ["-I", str(ROOT / "runtime")], "the 580's integer engine: binary, 2-bit, 4-bit, int8, SAD"),
+    ("polaris_gemv_check.cpp", ["-I", str(ROOT / "compat" / "rocmlite")],
+     "the gfx803 quantised matvec: fp16 scales, both weight layouts, the row, the SAD retrieval kernel"),
     ("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"],
      "every attention variant against a double-precision reference"),
     ("conv_check.cpp", ["-DROCMLITE_CONV_HOST"],
