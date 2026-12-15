@@ -175,6 +175,35 @@ counted, so a silent decline cannot hide.
 Nothing in the path allocates, synchronises or copies — the same capture contract as the GEMM
 fallback, enforced by the same static test — so a launch is recordable into a HIP graph.
 
+### The two bugs the plan was written to stop, and the tests that now stop them
+
+Both were found by writing the plan, and neither could be seen by a test that only checked the
+code against itself — so both now have a test that has been *shown to fail* on the version that
+shipped.
+
+**The wave table.** `rllConvWaveFromArch` read `gfx803` as major `80` (`(buf[3]-'0')*10 + buf[4]-'0'`),
+so Polaris — this project's main target — classified as *unknown* and every convolution launch on it
+returned a clean `false`. `tests/test_wave_table.py` compiles the parser and compares it with
+`tools/arch_caps.py` for every modelled target, then splices the old body back into a copy of the
+header and requires the comparison to fail. A hand-written table inside the C++ test would not have
+caught the original, because it would have encoded the same reading of the names.
+
+**The tile divergence.** Each kernel picked its own tile (`rllConvPickTile(32, g, 2)`), so the
+launcher's grid could be sized for a wave64 tile while the kernel walked a wave32 one.
+`conv_tile_divergence_problems()` in `tests/test_kernel_static.py` is the mechanical rule — the
+kernel must take the tile, must not recompute it, and must derive its base from `t.bm`/`t.bn` — and
+`test_the_rule_catches_the_bug_that_shipped` mutates the header three ways to prove the rule fires.
+
+While writing that rule a third defect surfaced: `extract_function(conv, f"void {kernel}(")` searched
+for `void rllConvKernel((` and returned the empty string, so an `assertNotIn` over it could never
+fail. That is why there is now a test that the extractor returns a real body — a vacuous guard is
+worse than no guard, because it reports green.
+
+**The grid arithmetic.** `tests/test_plan_mutation.py` breaks the plan four ways (each a truncating
+division instead of rounding up) and requires `conv_plan_check` to fail on every one. That is also
+why `conv_plan_check`'s shapes are deliberately awkward — 6160 pixels, 100 channels — instead of
+the round numbers that would let a truncating grid pass by luck.
+
 **Not done:** it has never been compiled by hipcc or run on a device. Gate 0 compiles it, gate 2
 runs it. What exists today is the plan arithmetic proven on the host, the argument lists
 type-checked through a stub HIP API, and a gate runner that will call it.
@@ -195,7 +224,8 @@ sees it.
 | tiles | selection rules, the LDS budget for one **and** two buffers, and cross-tile agreement |
 | schedule | the double-buffered K loop transcribed on the host, at a reduction that is a multiple of `bk`, one that is not, and one shorter than a single K tile |
 | fp16 | exact against a double reference of the decoded operands, bounded against the originals, an odd reduction, and the filter conversion NCHW→NHWC |
-| plan | grid coverage in both directions, the shared-byte request, every refusal path, and the wave table per target |
+| plan | 105 checks: grid coverage per axis **and per element** (every output written exactly once), the shared-byte request, every refusal path, and the wave table per target |
+| mutations | the wave parser and the plan arithmetic, each broken on purpose and required to fail |
 | inner loop | the register-blocked tile MAC and the fp16 pair MAC — the functions the kernel calls — each against a direct sum, with an odd K tile so the unpaired tail step runs |
 | mutations | transposed filter (with padding exchanged so the shape holds), clamped border, ignored dilation, rotated bias |
 
@@ -208,7 +238,7 @@ g++ -std=c++17 -fsyntax-only -I tests/hip_stub -I compat tests/device_syntax_che
 g++ -std=c++17 -fsyntax-only -D__HIPCC__ -DRLL_CONV_LAUNCH_HOST_CHECK \
     -I tests/hip_stub -I compat -I runtime runtime/conv_launch.cpp     # launch path parses
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat tests/conv_plan_check.cpp -o /tmp/plan
-./tests/run_tests.sh                                                  # 196 tests, 11 skipped
+./tests/run_tests.sh                                                  # 206 tests, 11 skipped
 ./verify/gate2_conv.sh                                                # needs hipcc + a device
 ```
 
