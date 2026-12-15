@@ -63,10 +63,75 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-DTHEROCK_AMDGPU_TARGETS=gfx1031;gfx906", plan["cmake_args"])
         self.assertEqual(sorted(plan["excluded_by_target_table"]), ["gfx1031", "gfx906"])
 
-    def test_unbuildable_targets_are_refused(self):
-        for bad in ("gfx803", "gfx9999"):
+    def test_unknown_targets_are_refused(self):
+        """A target nothing is known about is an error; one that is modelled but unbuildable is not.
+
+        gfx803 used to be refused here, which left the RX 580 with no plan at all. It is a
+        bring-up: TheRock has no target for it, so it gets the standalone fallback library and the
+        reason is recorded (see the test below).
+        """
+        for bad in ("gfx9999", "gfx1100x"):
             plan = sdk_plan.build_plan([bad], "/opt/rocmlite")
             self.assertTrue(plan["errors"], f"{bad} must be an error, not a flag")
+            self.assertIn(bad, plan["errors"][0])
+
+    def test_both_of_our_cards_get_a_plan(self):
+        """6700 XT: the stack. 580: the fallback library, with the reason recorded."""
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+        self.assertEqual(plan["errors"], [])
+        self.assertEqual(plan["stack"]["therock"], ["gfx1031"])
+        self.assertEqual(sorted(plan["stack"]["standalone"]), ["gfx803"])
+        self.assertEqual(plan["stack"]["kind"], "mixed")
+        # The cmake line carries only the target TheRock knows; it must not be given gfx803.
+        targets_arg = [a for a in plan["cmake_args"] if a.startswith("-DTHEROCK_AMDGPU_TARGETS=")]
+        self.assertEqual(targets_arg, ["-DTHEROCK_AMDGPU_TARGETS=gfx1031"])
+        self.assertIn("NO-TARGET", plan["stack"]["standalone"]["gfx803"])
+
+    def test_every_card_gets_a_fallback_build(self):
+        """The library is what makes either card work without MIOpen; both must have a recipe."""
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+        self.assertEqual(sorted(plan["fallback_builds"]), ["gfx1031", "gfx803"])
+        for target, recipe in plan["fallback_builds"].items():
+            self.assertEqual(recipe["arch_flag"], f"--offload-arch={target}")
+            self.assertIn(recipe["arch_flag"], recipe["command"])
+            for src in sdk_plan.FALLBACK_SOURCES:
+                self.assertIn(f'"$SRC/{src}"', recipe["command"])
+            # The recipe must not ship a flag nothing reads.
+            for define in recipe["defines"]:
+                self.assertTrue(define.startswith("-D"), define)
+            self.assertNotIn("-DRLL_WAVE", " ".join(recipe["defines"]))
+            self.assertIn("-DRLL_WAVE", " ".join(recipe["inert_defines_avoided"]))
+
+    def test_the_recipe_says_what_the_kernels_will_use_on_each_card(self):
+        """differ by ISA, and the plan must show it: dot2/dot4 on Navi 22, neither on Polaris."""
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+        navi = plan["fallback_builds"]["gfx1031"]["routes"]
+        polaris = plan["fallback_builds"]["gfx803"]["routes"]
+        self.assertIn("dot2", navi["fp16 factors"])
+        self.assertIn("dot4", navi["int8 products"])
+        self.assertNotIn("dot2", polaris["fp16 factors"])
+        self.assertNotIn("dot4", polaris["int8 products"])
+        self.assertEqual(navi["wavefront"], "32 lanes")
+        self.assertEqual(polaris["wavefront"], "64 lanes")
+        caps = arch_caps.CAPS["gfx803"]
+        self.assertEqual(polaris["lds allocation granularity"],
+                         f"{caps.lds_alloc_granularity} B")
+        self.assertIn(caps.flat_scratch, polaris["flat scratch"])
+        self.assertEqual(polaris["pcie atomics"], caps.pcie_atomics)
+
+    def test_the_gate_matrix_is_per_card_not_per_repository(self):
+        """Claiming a gate is "runnable" on a card that cannot run it is the dishonesty here."""
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+        navi = plan["fallback_builds"]["gfx1031"]["gates"]
+        polaris = plan["fallback_builds"]["gfx803"]["gates"]
+        for gate in sdk_plan.GATES:
+            self.assertEqual(navi[gate], "runnable", gate)
+            if gate in ("gate1_codeobjects", "gate3_torch"):
+                self.assertTrue(polaris[gate].startswith("not applicable"), gate)
+                self.assertGreater(len(polaris[gate]), 20, "a refusal without a reason")
+            else:
+                self.assertEqual(polaris[gate], "runnable", gate)
+        self.assertIn("not built here", plan["fallback_builds"]["gfx803"]["verified"])
 
     def test_routes_are_conservative(self):
         routes = self.plan["feature_routes"]
@@ -95,12 +160,37 @@ class PrefixFileTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.prefix = Path(cls.tmp.name) / "prefix"
-        cls.plan = sdk_plan.build_plan(["gfx1031"], str(cls.prefix))
+        cls.plan = sdk_plan.build_plan(["gfx1031", "gfx803"], str(cls.prefix))
         sdk_plan.write_prefix_files(cls.plan, cls.prefix)
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_each_card_gets_an_executable_build_script(self):
+        """A build recipe in prose gets copied wrong; a script does not."""
+        for target in ("gfx1031", "gfx803"):
+            script = self.prefix / f"build-fallback-{target}.sh"
+            self.assertTrue(script.is_file(), f"no build script for {target}")
+            self.assertTrue(script.stat().st_mode & 0o111, f"{script.name} is not executable")
+            if not shutil.which("bash"):
+                continue
+            self.assertEqual(subprocess.run(["bash", "-n", str(script)],
+                                            capture_output=True, text=True).returncode, 0)
+            # It compiles sources, so it must refuse rather than silently build nothing.
+            result = subprocess.run(["bash", str(script)], capture_output=True, text=True,
+                                    env={"PATH": "/usr/bin:/bin", "ROCMLITE_PREFIX": str(self.prefix)})
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("ROCMLITE_SRC", result.stderr)
+
+    def test_standalone_prefix_says_the_upstream_gate_is_inert(self):
+        """On the 580 there is no hipBLASLt, so the env var that gates it does nothing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = sdk_plan.build_plan(["gfx803"], tmp)
+            sdk_plan.write_prefix_files(plan, Path(tmp))
+            text = (Path(tmp) / "rocmlite-env.sh").read_text()
+            self.assertIn("no hipBLASLt and no MIOpen", text)
+            self.assertIn("inert here", text)
 
     def test_env_script_is_valid_shell(self):
         env = self.prefix / "rocmlite-env.sh"
@@ -127,12 +217,22 @@ class PrefixFileTests(unittest.TestCase):
     def test_sdk_manifest_round_trips(self):
         data = json.loads((self.prefix / "rocmlite-sdk.json").read_text())
         self.assertEqual(data["edition"], "RocmLite")
-        self.assertEqual(data["targets"], ["gfx1031"])
+        self.assertEqual(data["targets"], ["gfx1031", "gfx803"])
+        # The manifest a user reads must say, per card, what this install does and does not contain.
+        self.assertEqual(data["stack"]["therock"], ["gfx1031"])
+        self.assertEqual(sorted(data["stack"]["standalone"]), ["gfx803"])
+        self.assertEqual(sorted(data["fallback_builds"]), ["gfx1031", "gfx803"])
         self.assertTrue(data["install_layout"])
 
     def test_cli_exit_codes(self):
+        """0 for a plan, 2 for a target nothing is known about.
+
+        `gfx803` is 0 now: it is a bring-up with a plan, not a typo. The exit code distinguishes
+        "I know this card and it cannot have the stack" from "I have never heard of this card".
+        """
         self.assertEqual(sdk_plan.main(["--targets", "gfx1031"]), 0)
-        self.assertEqual(sdk_plan.main(["--targets", "gfx803"]), 2)
+        self.assertEqual(sdk_plan.main(["--targets", "gfx803"]), 0)
+        self.assertEqual(sdk_plan.main(["--targets", "gfx9999"]), 2)
 
 
 class FallbackHeaderTests(unittest.TestCase):

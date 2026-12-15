@@ -513,6 +513,28 @@ class ConvLaunchTests(unittest.TestCase):
                       "the new gate must be part of run_all.sh, or nobody runs it")
 
 
+    def test_the_scalar_path_the_580_runs_is_the_one_the_host_tests_run(self):
+        """gfx803 has no dot instruction, so it takes the scalar branch -- which must be the tested one.
+
+        `runtime/dot_scalar.hpp` is included by both the shipped fallback and
+        `tests/kernel_model_check.cpp`. On the host `__has_builtin(__builtin_amdgcn_sdot4)` is
+        false, so the model check exercises exactly the branch a Polaris card executes. If either
+        side stopped sharing that header, the RX 580's int8 arithmetic would become an assumption.
+        """
+        fallback = (ROOT / "runtime" / "non_wmma_fallback.hpp").read_text()
+        scalar = (ROOT / "runtime" / "dot_scalar.hpp").read_text()
+        self.assertIn('#include "dot_scalar.hpp"', fallback)
+        for guard in ("__has_builtin(__builtin_amdgcn_sdot4)", "__has_builtin(__builtin_amdgcn_udot4)"):
+            self.assertIn(guard, fallback, f"{guard} is missing: the kernel would not build for gfx803")
+        for fn in ("rllScalarSdot4", "rllScalarUdot4", "rllScalarSdot8"):
+            self.assertIn(fn, scalar, f"{fn} is not in the shared scalar header")
+        model = (HERE / "kernel_model_check.cpp").read_text()
+        self.assertIn('#include "dot_scalar.hpp"', model,
+                      "the model check no longer shares the shipped scalar path")
+        self.assertIn("rllScalarSdot4", model)
+        self.assertIn("rllScalarSdot8", model)
+
+
 class DispatchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
