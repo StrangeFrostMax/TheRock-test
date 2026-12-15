@@ -129,6 +129,18 @@ class FallbackCompileTests(unittest.TestCase):
             "batch 2", "bias is added per output channel", "ReLU", "padding is zero",
             "int8 conv", "mutation: a transposed filter", "mutation: a clamped border",
             "mutation: ignoring dilation", "mutation: mis-assigning the bias",
+            # NHWC and the int8 packing claim
+            "NHWC 3x3 pad 1", "NHWC 3x3 stride 2", "NHWC depthwise",
+            "NCHW and NHWC compute the same convolution",
+            "NHWC: four consecutive reduction steps are four contiguous bytes",
+            "NCHW: four consecutive reduction steps are NOT four contiguous bytes",
+            # the tile chooser
+            "wave64 takes a 128-row tile", "trims the N tile to 16",
+            "the wave32 and wave64 tiles agree element for element",
+            # backward passes and the adjoint identity
+            "dgrad matches the direct reference", "wgrad matches the direct reference",
+            "dgrad with stride 2", "NHWC dgrad matches the reference",
+            "adjoint identity, stride 1, NCHW", "adjoint identity, stride 2, NHWC",
         ]
         missing = [r for r in required if not any(r in n for n in names)]
         self.assertEqual(missing, [], f"capabilities with no executing check: {missing}")

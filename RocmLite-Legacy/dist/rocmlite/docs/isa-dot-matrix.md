@@ -135,3 +135,17 @@ change a kernel is either used or explicitly accounted for.
 The LDS figures are computed from the declared tiles, not measured: `64 x (32+pad) bytes` per
 operand for fp16/int8 and `64 x (32+1) x 4` for fp32, times two operands. Worth stating because
 "RDNA2 has 64 KB of LDS" is often read as "use dynamic LDS"; these kernels do not need to.
+
+## Corroboration from the GCN ISA reference
+
+*Graphics Core Next Architecture, Generation 3* (rev 1.1, August 2016 -- the gfx8.0 instruction
+set) contains **no `V_DOT2_F32_F16`, no `V_DOT4_I32_I8` and no `V_DOT8_*` at all**; its scalar
+multiply-add is `V_MAC_F32: D.f = S0.f * S1.f + D.f`, and it defines SDWA ("Sub Dword Addressing")
+and a 64 kB LDS per CU. That is consistent with the table above and is a primary source for the
+gfx8.0 half of it.
+
+It is **not** the definition of gfx803, which is GCN4 / gfx8.1: the document does not cover that
+stepping, so "gfx803 has no dot instructions" here rests on LLVM's `FeatureDot*` gating rather than
+on this PDF. Where a document ends and an inference begins is recorded deliberately -- the same
+mistake in the other direction (an unverified capability read as present) is the one that put
+`v_dot2_f32_f16` in the gfx803 convolution plan for a day.

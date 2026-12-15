@@ -411,11 +411,21 @@ def conv_strategy(gfx: str) -> Dict[str, str]:
     else:
         notes.append("wave32: 32 lanes over a 64-row output tile means one row per lane, 2 waves")
 
+    packing = (
+        "NHWC with C/groups a multiple of 4 puts four reduction steps in four contiguous bytes, "
+        "so v_dot4 reads them with one load; NCHW never does (four channels are H*W apart)"
+        if c.dot4_i8
+        else "no v_dot4 at all, so packing is moot: four scalar multiplies per tap"
+    )
+
     return {
         "verdict": "implicit GEMM on VALU"
                    + (", int8-capable" if c.dot4_i8 else ", fp32/fp16 only"),
         "how": "; ".join(inner + notes),
         "inner_product": inner[0],
+        "int8_packing": packing,
+        "layouts": "NCHW (KCRS) and NHWC (KRSC)",
+        "passes": "forward, dgrad (transposed gather) and wgrad (channel-major reduction)",
         "family": c.family,
         "wave": str(c.wave),
         # Stated because it is the thing people assume: there is no matrix-core convolution here,
@@ -566,6 +576,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         plan = conv_strategy(args.target)
         print(f"{args.target}: {plan['verdict']}")
         print(f"  {plan['how']}")
+        print(f"  int8 packing: {plan['int8_packing']}")
+        print(f"  layouts     : {plan['layouts']}")
+        print(f"  passes      : {plan['passes']}")
         print(f"  matrix cores: {plan['matrix_cores']}")
         return 0
 

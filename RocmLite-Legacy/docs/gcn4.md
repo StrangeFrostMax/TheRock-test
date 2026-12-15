@@ -114,4 +114,11 @@ hole gfx1031 has, for a different reason. `compat/rocmlite/conv.hpp` fills it wi
 GEMM over the GEMM fallback's tiling, and `tools/arch_caps.py --target gfx803 --conv` states what
 this part can do with it: **scalar `v_mac_f32`, no `v_dot4`, no packed fp16, no `v_dot2`** -- the
 gather's bytes go through SDWA, the cross-lane sums through DPP, and a 64-wide wave covers two
-output rows of a 64-row tile. `docs/conv.md` has the full table and the 58 host checks behind it.
+output rows of a 64-row tile.
+
+The GCN3 ISA reference (rev 1.1) is the primary source for that row: `V_MAC_F32` is
+`D.f = S0.f * S1.f + D.f`, SDWA is "Sub Dword Addressing", and the LDS is 64 kB per CU. The document
+is GCN3 (gfx8.0) and Polaris is gfx8.1, so it corroborates the *absence* of the `V_DOT` family on
+this lineage -- the document contains none -- while the "no dot on gfx803" claim itself rests on
+LLVM's feature gating. `docs/conv.md` separates the two, and has the forward/dgrad/wgrad table and
+the 117 host checks behind them.

@@ -239,10 +239,12 @@ class GraphContractTests(unittest.TestCase):
         for alloc in ("malloc(", "calloc(", "new ", "hipMalloc"):
             self.assertNotIn(alloc, stripped, f"conv.hpp uses {alloc}")
         self.assertIn("__launch_bounds__(256)", stripped)
-        self.assertIn("rllConvKernel", stripped)
-        # The kernel's staging is LDS + two barriers; that is fine inside a kernel (and is why the
-        # graph contract forbids them in the *attention* path, which is one thread per row).
-        self.assertEqual(stripped.count("__syncthreads()"), 2)
+        for kernel in ("rllConvKernel", "rllConvDgradKernel", "rllConvWgradKernel"):
+            self.assertIn(kernel, stripped, f"{kernel} is missing: forward, dgrad and wgrad all ship")
+        # Each kernel stages LDS and needs exactly one barrier pair. That is fine inside a kernel
+        # (and is why the graph contract forbids barriers in the *attention* path, which is one
+        # thread per row and has no staging at all).
+        self.assertEqual(stripped.count("__syncthreads()"), 6, "three kernels, two barriers each")
 
     def test_attention_kernel_needs_no_barrier(self):
         text = strip_comments((COMPAT / "attention.hpp").read_text())
