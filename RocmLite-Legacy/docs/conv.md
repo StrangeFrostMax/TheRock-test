@@ -262,7 +262,7 @@ the *local* channel within the group instead of the global one, so `groups = 2` 
 filter slice and returned plausible-looking numbers. The reference caught it; nothing else would
 have.
 
-## The kernels execute on the host — 70 checks, and not on a GPU
+## The kernels execute on the host — 144 checks, and not on a GPU
 
 Everything above checks the kernels' *decisions*. `tests/kernel_emul_check.cpp` runs the kernels.
 `tests/hip_stub` gains an emulation mode (`-DRLL_HIP_EMULATE`): `blockIdx` and `threadIdx` become
@@ -277,7 +277,9 @@ bodies -- not a transcription of them, which would test the transcription.
 | forward, epilogue | bias + ReLU on a grouped layer and on an ungrouped one: the bias index is the global output channel, which only a grouped case can tell apart from the within-group one |
 | fp16 | the same kernel at 3x3 and at groups=2, against the decoded operands in double |
 | dgrad | stride 1, stride 2, groups=2 at wave64, NHWC, NHWC with groups=2 |
-| wgrad | stride 1, stride 2, groups=2, NHWC |
+| wgrad | stride 1, stride 2, groups=2, NHWC, dilation 2, asymmetric pad+stride, depthwise stride 2, NHWC with two images |
+| parameter coverage | `dilation 2`, `dilation 2, stride 2`, `pad 2x1`, `stride 2x1`, `stride 2x1, dilation 1x3, 3x5 filter`, `one channel in, one out`, `NHWC depthwise stride 2` -- forwards; dilation, asymmetric pad+stride, stride 3, depthwise stride 2, NHWC batch for dgrad and wgrad |
+| the case list itself | fifteen checks that each knob of `Conv2dParams` is exercised by a case that *executed*: both layouts, batch > 1, grouped, depthwise, strided, asymmetric stride, dilated, asymmetric dilation, asymmetric padding, padded, unpadded, non-square filter, k > 64, C != K |
 
 The references are written from the definition of a convolution in `double`, and a test asserts that
 they call none of `rllConvInputIndex`, `rllConvOutIndex`, `rllConvFilterIndex`,
@@ -287,6 +289,13 @@ comparison walked element *i* of a reference ordered `(b, k, p, q)` against a ke
 `(b, p, q, k)`. Comparing two arrays by position is only meaningful if they are ordered the same
 way, and the harness now writes its reference where the kernel writes, computed from the layout
 rule rather than from the header's opinion of it.
+
+**A case that does not run is not a pass.** Both ways a case could vanish silently are now failures:
+a shape the header rejects, and a plan the picker refuses. That guard found three broken fixtures of
+mine on its first run -- a "depthwise" fp16 case with `C = 4, K = 8` (not depthwise, so rejected), a
+3x5 filter dilated 3x in width on a 9-wide input (needs 13 columns), and a dilation case that had
+been written with dilation 1 -- which had each been listed as coverage while never reaching a kernel.
+The fifteen coverage checks below the case list are the general form of the same lesson.
 
 Each run also fills the whole stub LDS buffer with `1e30` first, which does two jobs. It fails the
 run if anything past the requested size changed -- at `plan.shared` for the fp32 kernels and at
