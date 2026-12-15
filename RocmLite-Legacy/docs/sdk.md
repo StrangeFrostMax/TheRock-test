@@ -99,7 +99,7 @@ plain C++:
 | `limits.hpp` | per-arch capability macros + `has()` / `route_of()` | compiled and exercised |
 | `numeric.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, per-tensor scaling | **compiled and executed: 788 checks** |
 | `sparse24.hpp` | 2:4 compress/decompress, reference dot | **compiled and executed** (part of the same suite) |
-| `wmma.hpp` | rocWMMA-shaped `fragment<matrix_a,16,16,16,T,layout>` over VALU | **algorithm verified on the CPU: 8 checks**; other tile shapes are a `static_assert`; device build unproven |
+| `wmma.hpp` (rocWMMA itself ships no gfx103x config — corroborated by MOAT's coverage list) | rocWMMA-shaped `fragment<matrix_a,16,16,16,T,layout>` over VALU | **algorithm verified on the CPU: 8 checks**; other tile shapes are a `static_assert`; device build unproven |
 
 `tests/test_numeric.py` compiles these with g++ (`-Wall -Wextra -Werror`) and runs them; the
 fp8 decoders are checked against an independent bit-field reference for all 256 codepoints,
