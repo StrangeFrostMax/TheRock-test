@@ -46,9 +46,12 @@
 
 #pragma once
 
+#include "numeric.hpp"  // fp16_to_float: the factor path decodes halves on ISA that cannot multiply them
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
 #define RLL_CONV_DEVICE __device__ __forceinline__
@@ -256,17 +259,18 @@ RLL_CONV_DEVICE bool rllConvInt8Allowed(const ConvGemmShape& g)
 // tests prove only that every choice computes the same convolution and that the LDS fits.
 // ------------------------------------------------------------------------------------------------
 
-RLL_CONV_DEVICE int rllConvLdsBytes(const ConvTile& t)
+RLL_CONV_DEVICE int rllConvLdsBytes(const ConvTile& t, int buffers = 1)
 {
-    // +1 per row is the bank-conflict pad the staging loops already use.
-    return (t.bm * (t.bk + 1) + t.bk * (t.bn + 1)) * 4;
+    // +1 per row is the bank-conflict pad the staging loops already use; `buffers` is 2 when the
+    // kernel double-buffers (stage the next K tile while multiplying the current one).
+    return (t.bm * (t.bk + 1) + t.bk * (t.bn + 1)) * 4 * buffers;
 }
 
 /// LDS budget per block. Both targets have 64 kB per CU (GCN3 ISA 1.1 rev 1.1 section 2.3.1, "LDS 64 kB"; RDNA2 is
 /// the same), and asking for more than half of it would leave one block resident per CU.
 #define RLL_CONV_LDS_BUDGET 32768
 
-RLL_CONV_DEVICE ConvTile rllConvPickTile(int wave, const ConvGemmShape& g)
+RLL_CONV_DEVICE ConvTile rllConvPickTile(int wave, const ConvGemmShape& g, int buffers = 2)
 {
     ConvTile t;
     t.bn = 64;
@@ -278,19 +282,106 @@ RLL_CONV_DEVICE ConvTile rllConvPickTile(int wave, const ConvGemmShape& g)
     t.bm = (wave >= 64) ? 128 : 64;
     t.bk = (g.k >= 32) ? 32 : 16;
 
-    // Shrink until the staged tiles fit the budget. bm first: it costs more per byte of A.
-    while(rllConvLdsBytes(t) > RLL_CONV_LDS_BUDGET)
+    // Shrink until the (possibly doubled) staged tiles fit the budget. The K step goes first, not
+    // the M tile: every block re-gathers its own A tile, so halving bm doubles both the gathered
+    // bytes and the filter traffic, while halving bk only costs another loop iteration -- and with
+    // the next tile already staged that iteration's barrier is the only addition. (Shrinking bm
+    // first was measurably the wrong reference point: at C=K=64, 3x3 it turned a double-buffered
+    // 128x64x32 into 32x64x32 instead of 128x64x16.)
+    while(rllConvLdsBytes(t, buffers) > RLL_CONV_LDS_BUDGET)
     {
-        if(t.bm > 32)
-            t.bm /= 2;
-        else if(t.bk > 16)
+        if(t.bk > 16)
             t.bk = 16;
+        else if(t.bm > 32)
+            t.bm /= 2;
         else
             break;
     }
     t.tm = t.bm / 16;
     t.tn = t.bn / 16;
     return t;
+}
+
+/// The arithmetic of `v_dot2_f32_f16`, as a function: two exact fp16 products summed into an fp32
+/// accumulator. An fp16 product is exact in fp32 (11-bit significands), so this is what the
+/// instruction computes, not an approximation of it -- which is why the host tests can demand close
+/// agreement with a double reference *of the quantised operands* and a bounded agreement with the
+/// convolution of the originals.
+RLL_CONV_DEVICE float rllConvDot2F16(float a0, float a1, float b0, float b1)
+{
+    return a0 * b0 + a1 * b1;
+}
+
+/// LDS layout of one K tile: A[bm][bk+1] then B[bk][bn+1], doubled for the two buffers.
+RLL_CONV_DEVICE float* rllConvBufA(float* base, const ConvTile& t, int buf)
+{
+    return base + static_cast<std::size_t>(buf) * t.bm * (t.bk + 1);
+}
+RLL_CONV_DEVICE float* rllConvBufB(float* base, const ConvTile& t, int buf)
+{
+    return base + 2 * static_cast<std::size_t>(t.bm) * (t.bk + 1)
+           + static_cast<std::size_t>(buf) * t.bk * (t.bn + 1);
+}
+
+/// Same layout for fp16 staging: the halves are stored as they arrive, so a pair of reduction steps
+/// is two adjacent unsigned shorts -- the packing a packed dot instruction consumes.
+RLL_CONV_DEVICE unsigned short* rllConvBufA16(unsigned short* base, const ConvTile& t, int buf)
+{
+    return base + static_cast<std::size_t>(buf) * t.bm * (t.bk + 1);
+}
+RLL_CONV_DEVICE unsigned short* rllConvBufB16(unsigned short* base, const ConvTile& t, int buf)
+{
+    return base + 2 * static_cast<std::size_t>(t.bm) * (t.bk + 1)
+           + static_cast<std::size_t>(buf) * t.bk * (t.bn + 1);
+}
+
+/// acc has stride 4 (max bn/16); runtime tm/tn keep one kernel body serving every picked tile.
+RLL_CONV_DEVICE void rllConvMac(float* acc, int tm, int tn, const float* sA, int ldA,
+                                const float* sB, int ldB, int bk, int lr, int lc)
+{
+    for(int kk = 0; kk < bk; ++kk)
+    {
+        float a[8];
+        for(int i = 0; i < tm; ++i)
+            a[i] = sA[(lr * tm + i) * ldA + kk];
+        for(int j = 0; j < tn; ++j)
+        {
+            const float b = sB[kk * ldB + lc * tn + j];
+            for(int i = 0; i < tm; ++i)
+                acc[i * 4 + j] += a[i] * b;
+        }
+    }
+}
+
+/// fp16 variant: pairs of reduction steps, one exact pair-sum each (the shape of v_dot2_f32_f16).
+RLL_CONV_DEVICE void rllConvMacF16(float* acc, int tm, int tn, const unsigned short* sA, int ldA,
+                                   const unsigned short* sB, int ldB, int bk, int lr, int lc)
+{
+    for(int kk = 0; kk + 1 < bk; kk += 2)
+    {
+        for(int j = 0; j < tn; ++j)
+        {
+            const int   c  = lc * tn + j;
+            const float b0 = fp16_to_float(sB[kk * ldB + c]);
+            const float b1 = fp16_to_float(sB[(kk + 1) * ldB + c]);
+            for(int i = 0; i < tm; ++i)
+            {
+                const unsigned short* row = sA + (lr * tm + i) * ldA;
+                acc[i * 4 + j] +=
+                    rllConvDot2F16(fp16_to_float(row[kk]), fp16_to_float(row[kk + 1]), b0, b1);
+            }
+        }
+    }
+    if(bk & 1)  // an odd K tile: the last reduction step stands alone
+    {
+        const int kk = bk - 1;
+        for(int j = 0; j < tn; ++j)
+        {
+            const float b0 = fp16_to_float(sB[kk * ldB + lc * tn + j]);
+            for(int i = 0; i < tm; ++i)
+                acc[i * 4 + j] += fp16_to_float(sA[(lr * tm + i) * ldA + kk]) * b0;
+        }
+    }
 }
 
 struct ConvEpilogue
@@ -462,6 +553,104 @@ inline bool rllConvWgrad(const Conv2dParams& p, const float* x, const float* dy,
     return true;
 }
 
+/// Forward pass with fp16 factors: the operands are fp16 bit patterns and every product is formed
+/// in fp32, in pairs along the reduction -- the same shape the packed `v_dot2_f32_f16` path uses on
+/// gfx1031, and the same loop with unpacked halves on gfx803, which has no packed fp16 arithmetic
+/// at all. The accumulation order is the instructions' order, which is why the reference can be
+/// exact against the *decoded* operands.
+inline bool rllConvForwardF16(const Conv2dParams& p, const std::uint16_t* in16,
+                              const std::uint16_t* filt16, const ConvEpilogue& epi, float* out,
+                              int wave = 32, ConvGemmShape* shapeOut = nullptr)
+{
+    ConvGemmShape g;
+    if(!rllConvShape(p, &g))
+        return false;
+    if(shapeOut != nullptr)
+        *shapeOut = g;
+    const ConvTile t = rllConvPickTile(wave, g);
+
+    for(int grp = 0; grp < p.groups; ++grp)
+        for(int mBase = 0; mBase < g.m; mBase += t.bm)
+        {
+            const int mEnd = (mBase + t.bm < g.m) ? mBase + t.bm : g.m;
+            for(int nBase = 0; nBase < g.k_per_group; nBase += t.bn)
+            {
+                const int nEnd = (nBase + t.bn < g.k_per_group) ? nBase + t.bn : g.k_per_group;
+                for(int mi = mBase; mi < mEnd; ++mi)
+                {
+                    int b, pi, qi;
+                    rllConvPixelOf(mi, g.p, g.q, &b, &pi, &qi);
+                    for(int ko = nBase; ko < nEnd; ++ko)
+                    {
+                        float acc = 0.0f;
+                        int   kk  = 0;
+                        for(; kk + 1 < g.k; kk += 2)
+                        {
+                            // The two reduction steps of a pair keep their own indices: reusing one
+                            // step's (ci, ri, si) for the other's filter element loads the wrong
+                            // weights, and the result is still a plausible-looking convolution.
+                            int ci0, ri0, si0, ih0, iw0;
+                            rllConvReduction(p, kk, &ci0, &ri0, &si0);
+                            rllConvTap(p, pi, qi, ri0, si0, &ih0, &iw0);
+                            const std::int64_t s0 =
+                                rllConvInputIndex(p, b, grp * g.c_per_group + ci0, ih0, iw0);
+
+                            int ci1, ri1, si1, ih1, iw1;
+                            rllConvReduction(p, kk + 1, &ci1, &ri1, &si1);
+                            rllConvTap(p, pi, qi, ri1, si1, &ih1, &iw1);
+                            const std::int64_t s1 =
+                                rllConvInputIndex(p, b, grp * g.c_per_group + ci1, ih1, iw1);
+
+                            const float a0 = (s0 >= 0) ? fp16_to_float(in16[s0]) : 0.0f;
+                            const float a1 = (s1 >= 0) ? fp16_to_float(in16[s1]) : 0.0f;
+                            const float b0 = fp16_to_float(filt16[rllConvFilterIndex(
+                                p, g.c_per_group, grp * g.k_per_group + ko, ci0, ri0, si0)]);
+                            const float b1 = fp16_to_float(filt16[rllConvFilterIndex(
+                                p, g.c_per_group, grp * g.k_per_group + ko, ci1, ri1, si1)]);
+                            acc += rllConvDot2F16(a0, a1, b0, b1);
+                        }
+                        if(kk < g.k)  // odd reduction length: the last product stands alone
+                        {
+                            int ci, ri, si, ih, iw;
+                            rllConvReduction(p, kk, &ci, &ri, &si);
+                            rllConvTap(p, pi, qi, ri, si, &ih, &iw);
+                            const std::int64_t s0 =
+                                rllConvInputIndex(p, b, grp * g.c_per_group + ci, ih, iw);
+                            const float a0 = (s0 >= 0) ? fp16_to_float(in16[s0]) : 0.0f;
+                            const float b0 = fp16_to_float(filt16[rllConvFilterIndex(
+                                p, g.c_per_group, grp * g.k_per_group + ko, ci, ri, si)]);
+                            acc += a0 * b0;
+                        }
+                        if(epi.bias != nullptr)
+                            acc += epi.bias[grp * g.k_per_group + ko];
+                        if(epi.relu && acc < 0.0f)
+                            acc = 0.0f;
+                        out[rllConvOutIndex(p, g, b, grp * g.k_per_group + ko, pi, qi)] = acc;
+                    }
+                }
+            }
+        }
+    return true;
+}
+
+/// Convert a filter from NCHW's KCRS to NHWC's KRSC. Two lines of index arithmetic, kept here
+/// rather than left to the caller, because getting it wrong is silent: it still produces a
+/// convolution, just a different one. Returns a vector of the same size, ready to pass to the
+/// channel-last path.
+inline std::vector<float> rllConvFilterNchwToNhwc(const Conv2dParams& p, const float* kcrs)
+{
+    const int cg  = p.c / p.groups;
+    const std::size_t n = static_cast<std::size_t>(p.k) * cg * p.r * p.s;
+    std::vector<float> krsc(n, 0.0f);
+    for(int ko = 0; ko < p.k; ++ko)
+        for(int ci = 0; ci < cg; ++ci)
+            for(int ri = 0; ri < p.r; ++ri)
+                for(int si = 0; si < p.s; ++si)
+                    krsc[((static_cast<std::size_t>(ko) * p.r + ri) * p.s + si) * cg + ci] =
+                        kcrs[((static_cast<std::size_t>(ko) * cg + ci) * p.r + ri) * p.s + si];
+    return krsc;
+}
+
 #endif  // RLL_CONV_HOST_ALGORITHM
 
 }  // namespace rocmlite
@@ -469,35 +658,203 @@ inline bool rllConvWgrad(const Conv2dParams& p, const float* x, const float* dy,
 // ------------------------------------------------------------------------------------------------
 // Device kernels
 //
-// One shared multiply-accumulate over the staged tiles, three gathers. Each kernel is a 16x16
-// thread grid over a bm x bn output tile with tm x tn accumulators per thread, and a grid of
-// (nTiles, mTiles, groups) blocks.
+// Three gathers, one multiply-accumulate, and a double-buffered schedule:
+//
+//     stage(buf 0, K=0); barrier;
+//     for each K tile:  stage(buf 1-cur, K+bk)  |  MAC(buf cur);  barrier;  cur ^= 1
+//
+// so the gather of the next K tile overlaps the multiply of the current one instead of waiting for
+// it. The cost is LDS: two copies of the staged tiles, which is why `rllConvPickTile(wave, shape, 2)`
+// picks a *smaller* tile than the single-buffered chooser and `rllConvLdsBytes(t, 2)` is what the
+// launcher must request. Where the barrier count is concerned: one per iteration, plus one before
+// the loop.
+//
+// The staging is dynamic shared memory (`extern __shared__`), sized by the launcher from
+// rllConvLdsBytes(tile, 2), so the tile chooser is free to pick any shape that fits the budget
+// rather than being capped by a compile-time array.
 // ------------------------------------------------------------------------------------------------
 #if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
 #if !defined(ROCMLITE_CONV_HOST)
 namespace rocmlite {
 
-template <int TM, int TN, int BK>
-__device__ __forceinline__ void rllConvMac(float* acc, const float* sA, int ldA, const float* sB,
-                                           int ldB, int lr, int lc)
+// ---- gather + stage, one per pass ------------------------------------------------------------
+
+__device__ __forceinline__ void rllConvStageFwd(const Conv2dParams& p, const ConvGemmShape& g,
+                                                const ConvTile& t, int grp, int mBase, int nBase,
+                                                int kkBase, const float* in, const float* filt,
+                                                float* sA, float* sB, int tid)
 {
-    for(int kk = 0; kk < BK; ++kk)
+    const int ldA = t.bk + 1, ldB = t.bn + 1;
+    for(int idx = tid; idx < t.bm * t.bk; idx += 256)
     {
-        float a[TM];
-        for(int i = 0; i < TM; ++i)
-            a[i] = sA[(lr * TM + i) * ldA + kk];
-        for(int j = 0; j < TN; ++j)
+        const int mi = idx / t.bk;
+        const int kk = kkBase + (idx % t.bk);
+        float     v  = 0.0f;
+        if(mi < g.m - mBase && kk < g.k)
         {
-            const float b = sB[kk * ldB + lc * TN + j];
-            for(int i = 0; i < TM; ++i)
-                acc[i * TN + j] += a[i] * b;
+            int ci, ri, si, b, pi, qi, ih, iw;
+            rllConvReduction(p, kk, &ci, &ri, &si);
+            rllConvPixelOf(mBase + mi, g.p, g.q, &b, &pi, &qi);
+            rllConvTap(p, pi, qi, ri, si, &ih, &iw);
+            const std::int64_t src =
+                rllConvInputIndex(p, b, grp * g.c_per_group + ci, ih, iw);
+            if(src >= 0)
+                v = in[src];
         }
+        sA[mi * ldA + (idx % t.bk)] = v;
+    }
+    for(int idx = tid; idx < t.bk * t.bn; idx += 256)
+    {
+        const int kk = kkBase + (idx / t.bn);
+        const int ko = idx % t.bn;
+        float     v  = 0.0f;
+        if(kk < g.k && ko < g.k_per_group - nBase)
+        {
+            int ci, ri, si;
+            rllConvReduction(p, kk, &ci, &ri, &si);
+            v = filt[rllConvFilterIndex(p, g.c_per_group, grp * g.k_per_group + nBase + ko, ci, ri,
+                                        si)];
+        }
+        sB[(idx / t.bn) * ldB + ko] = v;
     }
 }
 
-#define RLL_CONV_MAX_BM 128
-#define RLL_CONV_MAX_BN 64
-#define RLL_CONV_MAX_BK 32
+/// The same gather, staging halves as they arrive (no conversion: the operands stay fp16).
+__device__ __forceinline__ void rllConvStageFwd16(const Conv2dParams& p, const ConvGemmShape& g,
+                                                 const ConvTile& t, int grp, int mBase, int nBase,
+                                                 int kkBase, const unsigned short* in,
+                                                 const unsigned short* filt, unsigned short* sA,
+                                                 unsigned short* sB, int tid)
+{
+    const int ldA = t.bk + 1, ldB = t.bn + 1;
+    for(int idx = tid; idx < t.bm * t.bk; idx += 256)
+    {
+        const int mi = idx / t.bk;
+        const int kk = kkBase + (idx % t.bk);
+        unsigned short v = 0;
+        if(mi < g.m - mBase && kk < g.k)
+        {
+            int ci, ri, si, b, pi, qi, ih, iw;
+            rllConvReduction(p, kk, &ci, &ri, &si);
+            rllConvPixelOf(mBase + mi, g.p, g.q, &b, &pi, &qi);
+            rllConvTap(p, pi, qi, ri, si, &ih, &iw);
+            const std::int64_t src = rllConvInputIndex(p, b, grp * g.c_per_group + ci, ih, iw);
+            if(src >= 0)
+                v = in[src];
+        }
+        sA[mi * ldA + (idx % t.bk)] = v;
+    }
+    for(int idx = tid; idx < t.bk * t.bn; idx += 256)
+    {
+        const int kk = kkBase + (idx / t.bn);
+        const int ko = idx % t.bn;
+        unsigned short v = 0;
+        if(kk < g.k && ko < g.k_per_group - nBase)
+        {
+            int ci, ri, si;
+            rllConvReduction(p, kk, &ci, &ri, &si);
+            v = filt[rllConvFilterIndex(p, g.c_per_group, grp * g.k_per_group + nBase + ko, ci, ri,
+                                        si)];
+        }
+        sB[(idx / t.bn) * ldB + ko] = v;
+    }
+}
+
+/// dgrad: A is the transposed gather of dy, B is the filter at the input channel.
+__device__ __forceinline__ void rllConvStageDgrad(const Conv2dParams& p, const ConvGemmShape& g,
+                                                  const ConvTile& t, int grp, int mBase, int cBase,
+                                                  int kkBase, const float* dy, const float* filt,
+                                                  float* sA, float* sB, int tid)
+{
+
+    const int ldA = t.bk + 1, ldB = t.bn + 1;
+    const int redMax = g.k_per_group * p.r * p.s;
+    const int mTotal = p.n * p.h * p.w;
+    for(int idx = tid; idx < t.bm * t.bk; idx += 256)
+    {
+        const int mi = idx / t.bk;
+        const int kk = kkBase + (idx % t.bk);
+        float     v  = 0.0f;
+        if(mi < mTotal - mBase && kk < redMax)
+        {
+            const int ko  = kk / (p.r * p.s);
+            const int rem = kk - ko * (p.r * p.s);
+            const int ri  = rem / p.s;
+            const int si  = rem - ri * p.s;
+            int b, ih, iw;
+            rllConvPixelOf(mBase + mi, p.h, p.w, &b, &ih, &iw);
+            const int hnum = ih + p.pad_h - ri * p.dil_h;
+            const int wnum = iw + p.pad_w - si * p.dil_w;
+            if(hnum % p.stride_h == 0 && wnum % p.stride_w == 0)
+            {
+                const int hp = hnum / p.stride_h;
+                const int wq = wnum / p.stride_w;
+                if(hp >= 0 && hp < g.p && wq >= 0 && wq < g.q)
+                    v = dy[rllConvOutIndex(p, g, b, grp * g.k_per_group + ko, hp, wq)];
+            }
+        }
+        sA[mi * ldA + (idx % t.bk)] = v;
+    }
+    for(int idx = tid; idx < t.bk * t.bn; idx += 256)
+    {
+        const int kk = kkBase + (idx / t.bn);
+        const int c  = idx % t.bn;
+        float     v  = 0.0f;
+        if(kk < redMax && c < g.c_per_group - cBase)
+        {
+            const int ko  = kk / (p.r * p.s);
+            const int rem = kk - ko * (p.r * p.s);
+            const int ri  = rem / p.s;
+            const int si  = rem - ri * p.s;
+            v = filt[rllConvFilterIndex(p, g.c_per_group, grp * g.k_per_group + ko, cBase + c, ri,
+                                        si)];
+        }
+        sB[(idx / t.bn) * ldB + c] = v;
+    }
+}
+
+/// wgrad: A is dy at (channel, pixel), B is x at (filter element, pixel).
+__device__ __forceinline__ void rllConvStageWgrad(const Conv2dParams& p, const ConvGemmShape& g,
+                                                  const ConvTile& t, int grp, int kBase, int nBase,
+                                                  int redBase, const float* x, const float* dy,
+                                                  float* sA, float* sB, int tid)
+{
+    const int ldA = t.bk + 1, ldB = t.bn + 1;
+    const int nWidth = g.c_per_group * p.r * p.s;
+    const int redLen = p.n * g.p * g.q;
+    for(int idx = tid; idx < t.bm * t.bk; idx += 256)
+    {
+        const int ko  = idx / t.bk;
+        const int red = redBase + (idx % t.bk);
+        float     v   = 0.0f;
+        if(ko < g.k_per_group - kBase && red < redLen)
+        {
+            int b, pi, qi;
+            rllConvPixelOf(red, g.p, g.q, &b, &pi, &qi);
+            v = dy[rllConvOutIndex(p, g, b, grp * g.k_per_group + kBase + ko, pi, qi)];
+        }
+        sA[ko * ldA + (idx % t.bk)] = v;
+    }
+    for(int idx = tid; idx < t.bk * t.bn; idx += 256)
+    {
+        const int red = redBase + (idx / t.bn);
+        const int ni  = idx % t.bn;
+        float     v   = 0.0f;
+        if(red < redLen && ni < nWidth - nBase)
+        {
+            int ci, ri, si, b, pi, qi, ih, iw;
+            rllConvReduction(p, nBase + ni, &ci, &ri, &si);
+            rllConvPixelOf(red, g.p, g.q, &b, &pi, &qi);
+            rllConvTap(p, pi, qi, ri, si, &ih, &iw);
+            const std::int64_t src = rllConvInputIndex(p, b, grp * g.c_per_group + ci, ih, iw);
+            if(src >= 0)
+                v = x[src];
+        }
+        sB[(idx / t.bn) * ldB + ni] = v;
+    }
+}
+
+// ---- the three kernels ----------------------------------------------------------------------
 
 __global__ __launch_bounds__(256) void rllConvKernel(const float* __restrict__ in,
                                                      const float* __restrict__ filt,
@@ -505,65 +862,37 @@ __global__ __launch_bounds__(256) void rllConvKernel(const float* __restrict__ i
                                                      const float* __restrict__ bias, int relu,
                                                      float* __restrict__ out)
 {
-    __shared__ float sA[RLL_CONV_MAX_BM][RLL_CONV_MAX_BK + 1];
-    __shared__ float sB[RLL_CONV_MAX_BK][RLL_CONV_MAX_BN + 1];
-
+    extern __shared__ float lds[];
     ConvGemmShape g;
     if(!rllConvShape(params, &g))
         return;
-    const ConvTile t = rllConvPickTile(32, g);
+    const ConvTile t = rllConvPickTile(32, g, 2);
 
-    const int tid  = threadIdx.x;
-    const int lr   = tid / 16;
-    const int lc   = tid % 16;
-    const int grp  = blockIdx.z;
+    const int tid   = threadIdx.x;
+    const int lr    = tid / 16;
+    const int lc    = tid % 16;
+    const int grp   = blockIdx.z;
     const int mBase = blockIdx.y * t.bm;
     const int nBase = blockIdx.x * t.bn;
-
-    float acc[8][4];
+    float     acc[8][4];
     for(int i = 0; i < 8; ++i)
         for(int j = 0; j < 4; ++j)
             acc[i][j] = 0.0f;
 
+    rllConvStageFwd(params, g, t, grp, mBase, nBase, 0, in, filt, rllConvBufA(lds, t, 0),
+                    rllConvBufB(lds, t, 0), tid);
+    __syncthreads();
+    int cur = 0;
     for(int kkBase = 0; kkBase < g.k; kkBase += t.bk)
     {
-        for(int idx = tid; idx < t.bm * t.bk; idx += 256)
-        {
-            const int mi = idx / t.bk;
-            const int kk = kkBase + (idx % t.bk);
-            float     v  = 0.0f;
-            if(mi < g.m - mBase && kk < g.k)
-            {
-                int ci, ri, si, b, pi, qi;
-                rllConvReduction(params, kk, &ci, &ri, &si);
-                rllConvPixelOf(mBase + mi, g.p, g.q, &b, &pi, &qi);
-                int ih, iw;
-                rllConvTap(params, pi, qi, ri, si, &ih, &iw);
-                const std::int64_t src =
-                    rllConvInputIndex(params, b, grp * g.c_per_group + ci, ih, iw);
-                if(src >= 0)
-                    v = in[src];
-            }
-            sA[mi][idx % t.bk] = v;
-        }
-        for(int idx = tid; idx < t.bk * t.bn; idx += 256)
-        {
-            const int kk = kkBase + (idx / t.bn);
-            const int ko = idx % t.bn;
-            float     v  = 0.0f;
-            if(kk < g.k && ko < g.k_per_group - nBase)
-            {
-                int ci, ri, si;
-                rllConvReduction(params, kk, &ci, &ri, &si);
-                v = filt[rllConvFilterIndex(params, g.c_per_group,
-                                            grp * g.k_per_group + nBase + ko, ci, ri, si)];
-            }
-            sB[idx / t.bn][ko] = v;
-        }
+        const int next = kkBase + t.bk;
+        if(next < g.k)
+            rllConvStageFwd(params, g, t, grp, mBase, nBase, next, in, filt,
+                            rllConvBufA(lds, t, cur ^ 1), rllConvBufB(lds, t, cur ^ 1), tid);
+        rllConvMac(&acc[0][0], t.tm, t.tn, rllConvBufA(lds, t, cur), t.bk + 1,
+                   rllConvBufB(lds, t, cur), t.bn + 1, t.bk, lr, lc);
         __syncthreads();
-        rllConvMac<8, 4, RLL_CONV_MAX_BK>(&acc[0][0], &sA[0][0], RLL_CONV_MAX_BK + 1, &sB[0][0],
-                                          RLL_CONV_MAX_BN + 1, lr, lc);
-        __syncthreads();
+        cur ^= 1;
     }
 
     for(int j = 0; j < t.tn; ++j)
@@ -592,76 +921,40 @@ __global__ __launch_bounds__(256) void rllConvDgradKernel(const float* __restric
                                                           Conv2dParams params,
                                                           float* __restrict__ dx)
 {
-    __shared__ float sA[RLL_CONV_MAX_BM][RLL_CONV_MAX_BK + 1];
-    __shared__ float sB[RLL_CONV_MAX_BK][RLL_CONV_MAX_BN + 1];
-
+    extern __shared__ float lds[];
     ConvGemmShape g;
     if(!rllConvShape(params, &g))
         return;
-    const ConvTile t = rllConvPickTile(32, g);
+    const ConvTile t = rllConvPickTile(32, g, 2);
 
-    const int tid = threadIdx.x;
-    const int lr  = tid / 16;
-    const int lc  = tid % 16;
-    const int grp = blockIdx.z;
-    const int mBase = blockIdx.y * t.bm;  // dx pixels
-    const int cBase = blockIdx.x * t.bn;  // input channels
+    const int tid   = threadIdx.x;
+    const int lr    = tid / 16;
+    const int lc    = tid % 16;
+    const int grp   = blockIdx.z;
+    const int mBase = blockIdx.y * t.bm;
+    const int cBase = blockIdx.x * t.bn;
     const int mTotal = params.n * params.h * params.w;
+    const int redLen = g.k_per_group * params.r * params.s;
 
     float acc[8][4];
     for(int i = 0; i < 8; ++i)
         for(int j = 0; j < 4; ++j)
             acc[i][j] = 0.0f;
 
-    for(int kkBase = 0; kkBase < g.k_per_group * params.r * params.s; kkBase += t.bk)
+    rllConvStageDgrad(params, g, t, grp, mBase, cBase, 0, dy, filt, rllConvBufA(lds, t, 0),
+                      rllConvBufB(lds, t, 0), tid);
+    __syncthreads();
+    int cur = 0;
+    for(int kkBase = 0; kkBase < redLen; kkBase += t.bk)
     {
-        for(int idx = tid; idx < t.bm * t.bk; idx += 256)
-        {
-            const int mi = idx / t.bk;
-            const int kk = kkBase + (idx % t.bk);
-            float     v  = 0.0f;
-            const int redMax = g.k_per_group * params.r * params.s;
-            if(mi < mTotal - mBase && kk < redMax)
-            {
-                const int ko = kk / (params.r * params.s);
-                const int rem = kk - ko * (params.r * params.s);
-                const int ri = rem / params.s;
-                const int si = rem - ri * params.s;
-                int b, ih, iw;
-                rllConvPixelOf(mBase + mi, params.h, params.w, &b, &ih, &iw);
-                const int hnum = ih + params.pad_h - ri * params.dil_h;
-                const int wnum = iw + params.pad_w - si * params.dil_w;
-                if(hnum % params.stride_h == 0 && wnum % params.stride_w == 0)
-                {
-                    const int hp = hnum / params.stride_h;
-                    const int wq = wnum / params.stride_w;
-                    if(hp >= 0 && hp < g.p && wq >= 0 && wq < g.q)
-                        v = dy[rllConvOutIndex(params, g, b, grp * g.k_per_group + ko, hp, wq)];
-                }
-            }
-            sA[mi][idx % t.bk] = v;
-        }
-        for(int idx = tid; idx < t.bk * t.bn; idx += 256)
-        {
-            const int kk = kkBase + (idx / t.bn);
-            const int c  = idx % t.bn;
-            float     v  = 0.0f;
-            const int redMax = g.k_per_group * params.r * params.s;
-            if(kk < redMax && c < g.c_per_group - cBase)
-            {
-                const int ko  = kk / (params.r * params.s);
-                const int rem = kk - ko * (params.r * params.s);
-                const int ri  = rem / params.s;
-                const int si  = rem - ri * params.s;
-                v = filt[rllConvFilterIndex(params, g.c_per_group,
-                                            grp * g.k_per_group + ko, cBase + c, ri, si)];
-            }
-            sB[idx / t.bn][c] = v;
-        }
+        const int next = kkBase + t.bk;
+        if(next < redLen)
+            rllConvStageDgrad(params, g, t, grp, mBase, cBase, next, dy, filt,
+                              rllConvBufA(lds, t, cur ^ 1), rllConvBufB(lds, t, cur ^ 1), tid);
+        rllConvMac(&acc[0][0], t.tm, t.tn, rllConvBufA(lds, t, cur), t.bk + 1,
+                   rllConvBufB(lds, t, cur), t.bn + 1, t.bk, lr, lc);
         __syncthreads();
-        rllConvMac<8, 4, RLL_CONV_MAX_BK>(&acc[0][0], &sA[0][0], RLL_CONV_MAX_BK + 1, &sB[0][0],
-                                          RLL_CONV_MAX_BN + 1, lr, lc);
-        __syncthreads();
+        cur ^= 1;
     }
 
     for(int j = 0; j < t.tn; ++j)
@@ -686,20 +979,18 @@ __global__ __launch_bounds__(256) void rllConvWgradKernel(const float* __restric
                                                           Conv2dParams params,
                                                           float* __restrict__ dw)
 {
-    __shared__ float sA[RLL_CONV_MAX_BM][RLL_CONV_MAX_BK + 1];
-    __shared__ float sB[RLL_CONV_MAX_BK][RLL_CONV_MAX_BN + 1];
-
+    extern __shared__ float lds[];
     ConvGemmShape g;
     if(!rllConvShape(params, &g))
         return;
-    const ConvTile t = rllConvPickTile(32, g);
+    const ConvTile t = rllConvPickTile(32, g, 2);
 
-    const int tid = threadIdx.x;
-    const int lr  = tid / 16;
-    const int lc  = tid % 16;
-    const int grp = blockIdx.z;
-    const int kBase = blockIdx.y * t.bm;  // output channels
-    const int nBase = blockIdx.x * t.bn;  // filter elements
+    const int tid  = threadIdx.x;
+    const int lr   = tid / 16;
+    const int lc   = tid % 16;
+    const int grp  = blockIdx.z;
+    const int kBase = blockIdx.y * t.bm;
+    const int nBase = blockIdx.x * t.bn;
     const int nWidth = g.c_per_group * params.r * params.s;
     const int redLen = params.n * g.p * g.q;
 
@@ -708,45 +999,20 @@ __global__ __launch_bounds__(256) void rllConvWgradKernel(const float* __restric
         for(int j = 0; j < 4; ++j)
             acc[i][j] = 0.0f;
 
+    rllConvStageWgrad(params, g, t, grp, kBase, nBase, 0, x, dy, rllConvBufA(lds, t, 0),
+                      rllConvBufB(lds, t, 0), tid);
+    __syncthreads();
+    int cur = 0;
     for(int redBase = 0; redBase < redLen; redBase += t.bk)
     {
-        for(int idx = tid; idx < t.bm * t.bk; idx += 256)
-        {
-            const int ko  = idx / t.bk;
-            const int red = redBase + (idx % t.bk);
-            float     v   = 0.0f;
-            if(ko < g.k_per_group - kBase && red < redLen)
-            {
-                int b, pi, qi;
-                rllConvPixelOf(red, g.p, g.q, &b, &pi, &qi);
-                v = dy[rllConvOutIndex(params, g, b, grp * g.k_per_group + kBase + ko, pi, qi)];
-            }
-            sA[idx / t.bk][idx % t.bk] = v;
-        }
-        for(int idx = tid; idx < t.bk * t.bn; idx += 256)
-        {
-            const int red = redBase + (idx / t.bn);
-            const int ni  = idx % t.bn;
-            float     v   = 0.0f;
-            if(red < redLen && ni < nWidth - nBase)
-            {
-                int ci, ri, si;
-                rllConvReduction(params, nBase + ni, &ci, &ri, &si);
-                int b, pi, qi;
-                rllConvPixelOf(red, g.p, g.q, &b, &pi, &qi);
-                int ih, iw;
-                rllConvTap(params, pi, qi, ri, si, &ih, &iw);
-                const std::int64_t src =
-                    rllConvInputIndex(params, b, grp * g.c_per_group + ci, ih, iw);
-                if(src >= 0)
-                    v = x[src];
-            }
-            sB[idx / t.bn][ni] = v;
-        }
+        const int next = redBase + t.bk;
+        if(next < redLen)
+            rllConvStageWgrad(params, g, t, grp, kBase, nBase, next, x, dy,
+                              rllConvBufA(lds, t, cur ^ 1), rllConvBufB(lds, t, cur ^ 1), tid);
+        rllConvMac(&acc[0][0], t.tm, t.tn, rllConvBufA(lds, t, cur), t.bk + 1,
+                   rllConvBufB(lds, t, cur), t.bn + 1, t.bk, lr, lc);
         __syncthreads();
-        rllConvMac<8, 4, RLL_CONV_MAX_BK>(&acc[0][0], &sA[0][0], RLL_CONV_MAX_BK + 1, &sB[0][0],
-                                          RLL_CONV_MAX_BN + 1, lr, lc);
-        __syncthreads();
+        cur ^= 1;
     }
 
     for(int j = 0; j < t.tn; ++j)
@@ -767,9 +1033,78 @@ __global__ __launch_bounds__(256) void rllConvWgradKernel(const float* __restric
     }
 }
 
-#undef RLL_CONV_MAX_BM
-#undef RLL_CONV_MAX_BN
-#undef RLL_CONV_MAX_BK
+/// fp16 factors. Same schedule, halves staged as they arrive, pairs of reduction steps folded by
+/// `rllConvDot2F16` -- which is the arithmetic of `v_dot2_f32_f16`. Emitting the instruction itself
+/// needs the packed-register form and `__half2`, i.e. the HIP half header, which this header must
+/// not include: the dispatcher's kernel already carries that helper (`rllFdot2`), and these are the
+/// same numbers.
+__global__ __launch_bounds__(256) void rllConvKernelF16(const unsigned short* __restrict__ in16,
+                                                        const unsigned short* __restrict__ filt16,
+                                                        Conv2dParams params, int has_bias,
+                                                        const float* __restrict__ bias, int relu,
+                                                        float* __restrict__ out)
+{
+    extern __shared__ float lds_f32[];
+    unsigned short* lds = reinterpret_cast<unsigned short*>(lds_f32);
+
+    ConvGemmShape g;
+    if(!rllConvShape(params, &g))
+        return;
+    const ConvTile t = rllConvPickTile(32, g, 2);
+
+    const int tid   = threadIdx.x;
+    const int lr    = tid / 16;
+    const int lc    = tid % 16;
+    const int grp   = blockIdx.z;
+    const int mBase = blockIdx.y * t.bm;
+    const int nBase = blockIdx.x * t.bn;
+    const int ldA   = t.bk + 1;
+    const int ldB   = t.bn + 1;
+
+    float acc[8][4];
+    for(int i = 0; i < 8; ++i)
+        for(int j = 0; j < 4; ++j)
+            acc[i][j] = 0.0f;
+
+    // Same double-buffered schedule as the fp32 kernels: both halves of a pair live inside one K
+    // tile, so staging the next tile while the pair MAC runs on the current one is safe.
+    rllConvStageFwd16(params, g, t, grp, mBase, nBase, 0, in16, filt16, rllConvBufA16(lds, t, 0),
+                      rllConvBufB16(lds, t, 0), tid);
+    __syncthreads();
+    int cur = 0;
+    for(int kkBase = 0; kkBase < g.k; kkBase += t.bk)
+    {
+        const int next = kkBase + t.bk;
+        if(next < g.k)
+            rllConvStageFwd16(params, g, t, grp, mBase, nBase, next, in16, filt16,
+                              rllConvBufA16(lds, t, cur ^ 1), rllConvBufB16(lds, t, cur ^ 1), tid);
+        rllConvMacF16(&acc[0][0], t.tm, t.tn, rllConvBufA16(lds, t, cur), ldA,
+                      rllConvBufB16(lds, t, cur), ldB, t.bk, lr, lc);
+        __syncthreads();
+        cur ^= 1;
+    }
+
+    for(int j = 0; j < t.tn; ++j)
+    {
+        const int ko = nBase + lc * t.tn + j;
+        if(ko >= g.k_per_group)
+            continue;
+        const float b = has_bias ? bias[grp * g.k_per_group + ko] : 0.0f;
+        for(int i = 0; i < t.tm; ++i)
+        {
+            const int m = mBase + lr * t.tm + i;
+            if(m >= g.m)
+                continue;
+            int bb, pi, qi;
+            rllConvPixelOf(m, g.p, g.q, &bb, &pi, &qi);
+            float v = acc[i][j] + b;
+            if(relu && v < 0.0f)
+                v = 0.0f;
+            out[rllConvOutIndex(params, g, bb, grp * g.k_per_group + ko, pi, qi)] = v;
+        }
+    }
+}
+
 
 }  // namespace rocmlite
 #endif  // ROCMLITE_CONV_HOST

@@ -221,6 +221,69 @@ void test_bf16() {
     check(worst <= 0.004, "bf16 relative error <= 2^-8", worst);
 }
 
+void test_fp16() {
+    // Exact points first: 1.0, -2.0, the largest finite value, and the value the f16 path is
+    // rounded *from* (65520 is the first float that rounds to infinity, not 65519.x).
+    check(rocmlite::float_to_fp16(1.0f) == 0x3C00, "fp16(1.0) == 0x3C00",
+          rocmlite::float_to_fp16(1.0f));
+    check(rocmlite::float_to_fp16(-2.0f) == 0xC000, "fp16(-2.0) == 0xC000",
+          rocmlite::float_to_fp16(-2.0f));
+    check(rocmlite::float_to_fp16(65504.0f) == 0x7BFF, "fp16(65504) == 0x7BFF (max finite)",
+          rocmlite::float_to_fp16(65504.0f));
+    check((rocmlite::float_to_fp16(65520.0f) & 0x7C00) == 0x7C00,
+          "fp16(65520) overflows to infinity", rocmlite::float_to_fp16(65520.0f));
+    check(rocmlite::fp16_to_float(0x7BFF) == 65504.0f, "fp16->float(0x7BFF) == 65504");
+    check(std::isinf(rocmlite::fp16_to_float(0x7C00)), "fp16->float(0x7C00) is infinity");
+    check(std::isnan(rocmlite::fp16_to_float(0x7E00)), "fp16->float(0x7E00) is NaN");
+    check(rocmlite::fp16_to_float(0x0001) == std::ldexp(1.0f, -24),
+          "fp16->float(0x0001) is the smallest subnormal, 2^-24",
+          rocmlite::fp16_to_float(0x0001));
+
+    // Round-to-nearest-even at the 11-bit boundary: 1 + 2^-11 is the tie, and it goes to even.
+    const float tie = 1.0f + std::ldexp(1.0f, -11);
+    check(rocmlite::float_to_fp16(tie) == 0x3C00, "fp16 ties to even (down)",
+          rocmlite::float_to_fp16(tie));
+    // A quarter-ulp above the tie rounds up (0x3C01), and the *next* tie -- 1 + 3*2^-11, one and a
+    // half ulps -- goes to the even neighbour two ulps up (0x3C02). Both printed, not assumed.
+    const float above = tie + std::ldexp(1.0f, -13);
+    check(rocmlite::float_to_fp16(above) == 0x3C01, "fp16 rounds up past the tie",
+          rocmlite::float_to_fp16(above));
+    const float next_tie = 1.0f + 3 * std::ldexp(1.0f, -11);
+    check(rocmlite::float_to_fp16(next_tie) == 0x3C02, "the next tie goes to even too",
+          rocmlite::float_to_fp16(next_tie));
+
+    // Every one of the 63488 finite halves must survive a decode/encode round trip unchanged.
+    // Subnormals are the interesting part: the first version of the encoder was wrong there for
+    // 2046 of them, and a codec that only passes on the normals would have hidden it.
+    int bad = 0;
+    for (int h = 0; h < 0x7C00; ++h) {
+        const float v = rocmlite::fp16_to_float(static_cast<std::uint16_t>(h));
+        if (rocmlite::float_to_fp16(v) != h) ++bad;
+        const float nv = rocmlite::fp16_to_float(static_cast<std::uint16_t>(h | 0x8000));
+        if (rocmlite::float_to_fp16(nv) != static_cast<std::uint16_t>(h | 0x8000)) ++bad;
+    }
+    check(bad == 0, "all 63488 finite halves round-trip through float", bad);
+
+    // The general bound, in the two regimes the format has. Normals: 2^-11 relative, one half
+    // ulp of an 11-bit significand. Subnormals: the ulp stops shrinking below 2^-24, so the bound
+    // becomes *absolute* -- 2^-25, half a subnormal ulp -- and a relative bound there is simply
+    // false (a first version of this check asserted one and failed at 0.7 %).
+    std::mt19937 rng(4242);
+    std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+    double worst_rel = 0.0, worst_abs = 0.0;
+    for (int i = 0; i < 4000; ++i) {
+        const float x = dist(rng) * std::ldexp(1.0f, (i % 24) - 12);
+        const float back = rocmlite::fp16_to_float(rocmlite::float_to_fp16(x));
+        if (std::fabs(x) >= std::ldexp(1.0f, -14))
+            worst_rel = std::max(worst_rel, std::fabs(static_cast<double>(back) - x) / std::fabs(x));
+        else
+            worst_abs = std::max(worst_abs, std::fabs(static_cast<double>(back) - x));
+    }
+    check(worst_rel <= std::ldexp(1.0, -11), "fp16 normal range: relative error <= 2^-11", worst_rel);
+    check(worst_abs <= std::ldexp(1.0, -25), "fp16 subnormal range: absolute error <= 2^-25",
+          worst_abs);
+}
+
 void test_df64() {
     std::mt19937_64 rng(2024);
     std::uniform_real_distribution<double> dist(-1e6, 1e6);
@@ -315,6 +378,7 @@ int main() {
     test_fp8();
     test_fp8_encoder_equivalence();
     test_bf16();
+    test_fp16();
     test_df64();
     test_sparse24();
     std::printf("%s: %d checks, %d failures\n", failures ? "FAILED" : "PASSED", checks, failures);

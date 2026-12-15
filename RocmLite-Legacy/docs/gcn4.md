@@ -121,4 +121,4 @@ The GCN3 ISA reference (rev 1.1) is the primary source for that row: `V_MAC_F32`
 is GCN3 (gfx8.0) and Polaris is gfx8.1, so it corroborates the *absence* of the `V_DOT` family on
 this lineage -- the document contains none -- while the "no dot on gfx803" claim itself rests on
 LLVM's feature gating. `docs/conv.md` separates the two, and has the forward/dgrad/wgrad table and
-the 117 host checks behind them.
+the 131 host checks behind them.

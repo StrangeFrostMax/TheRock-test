@@ -61,6 +61,11 @@ is that claim as a predicate, and the tests measure it on the index arithmetic r
 it: in NHWC advancing `kk` by one advances the channel by one and leaves the tap fixed; in NCHW it
 moves `H*W` elements.
 
+The filter follows the data, so `rllConvFilterNchwToNhwc()` is the KCRS→KRSC transpose, in the
+header rather than in the caller: a wrong filter permutation still produces a convolution, just a
+different one, and that is the kind of bug that costs a day. `test_filter_conversion` permutes one
+filter, runs both layouts, and compares element for element.
+
 ## The tile is a convolution tile, not the GEMM fallback's
 
 64x64x16 is the GEMM fallback's tile and it is wrong for a convolution, whose M (pixels) is
@@ -71,13 +76,77 @@ moves `H*W` elements.
 | N tile **trimmed** to the channel count (`bn` halves while `bn/2 >= K`) | a 64-wide N tile on a 32-channel layer is half wasted work in every block; on 16 channels, three quarters |
 | M tile 128 on wave64 (gfx803), 64 on wave32 (gfx1031) | 64 lanes already span two output rows per lane at bm=64; wave32 keeps 4x4 = 16 accumulator VGPRs |
 | K step 32 when the reduction is at least that deep | every K step costs index arithmetic per element, so the barrier/address overhead is worth amortising; the B tile is a contiguous slice |
+| the K step is the first thing sacrificed to double buffering, not the M tile | every block re-gathers its own A tile, so halving `bm` doubles both the gathered bytes and the filter traffic, while halving `bk` costs one more loop iteration — whose barrier is already overlapped |
 
 `rllConvLdsBytes()` keeps the staged tiles under 32 kB — half of the 64 kB per CU that both targets
 have — and the tests check that for every arch/tile combination, that a 16-channel layer really
 trims to 16, and that *any* tile computes the same convolution element for element (a tile is a
 partition, not an approximation).
 
-## Verified on the host — 117 checks
+## The K loop overlaps the gather with the multiply
+
+A single-buffered loop can only be `stage; barrier; MAC; barrier`: the gather of the next K tile
+waits for the multiply of the current one, and on this arithmetic — where the gather is index
+maths per element — that idle is most of the kernel. The kernel instead keeps **two** staged tiles:
+
+```
+stage(buf 0, K = 0); barrier;
+for each K tile:
+    stage(buf 1-cur, K + bk)     # the next tile, gathered while...
+    MAC(buf cur)                 # ...the current one is multiplied
+    barrier;  cur ^= 1
+```
+
+One barrier per iteration instead of two, and the gather issues overlap the FMA chain. The cost is
+exactly twice the staged bytes: `rllConvLdsBytes(t, 2) == 2 * rllConvLdsBytes(t, 1)`, which is a
+tested identity, and the tile chooser is given the buffer count so it can pay for it —
+
+| shape (NCHW, C = K, 3x3, 56x56) | single-buffered | double-buffered | staged bytes |
+| --- | --- | --- | --- |
+| C = K = 64, wave64 (gfx803) | 128x64x32 | **128x64x16** | 25 216 → 25 728 |
+| C = K = 64, wave32 (gfx1031) | 64x64x32 | **64x64x16** | 16 768 → 17 024 |
+| C = K = 32, wave64 | 128x32x32 | **128x32x16** | 21 120 → 21 632 |
+| C = 3, K = 16 (first layer) | 128x16x16 | **128x16x16** | 9 792 → 19 584 |
+
+The first version of the chooser shrank `bm` (128 → 32 at C = K = 64) instead of `bk`, which fits the
+budget just as well and halves the work per block. That is the kind of mistake the tests can catch
+without a GPU, and `test_tiles` now asserts the direction.
+
+What the schedule does **not** have: a measured speedup. Overlapping the gather with the multiply is
+an argument about where time goes (the gather is the only instruction-heavy part of this kernel, and
+it now issues while the MAC chain runs), not a measurement. Gate 1.
+
+## fp16 factors, and what the instruction buys
+
+`rllConvForwardF16` (host model) and `rllConvKernelF16` (device) take fp16 operands and stage the
+halves unconverted, so the LDS footprint halves and the gather reads half the bytes. Two reduction
+steps are folded per instruction:
+
+```c
+rllConvDot2F16(a0, a1, b0, b1) == a0*b0 + a1*b1        // == v_dot2_f32_f16
+```
+
+An fp16 product is **exact** in fp32 — an 11-bit significand times an 11-bit significand is at most
+22 bits, inside fp32's 24 — so this is the instruction's arithmetic, not an approximation of it.
+That makes two checks possible rather than one:
+
+- against a double reference of the **decoded** operands: agreement at fp32 rounding, because the
+  only error left is the accumulation order the kernel uses;
+- against the convolution of the **originals**: bounded by `2^-10 * Σ|x_i w_i|`, which the test
+  computes per output element rather than asserting with an epsilon. Each fp16 rounding is at most
+  `2^-11` relative, so a product is off by at most about `2^-10 |x w|`.
+
+An odd reduction leaves one unpaired step; both the host model and the device tile MAC handle it
+explicitly (`if(bk & 1)`), and the tests run a 3-tap convolution to prove it.
+
+The instruction itself is emitted by `rllFdot2` in `runtime/non_wmma_fallback.hpp`, which is where
+`__half2` is available — `conv.hpp` must stay HIP-free or the host tests could not run it, and a
+builtin call would drag in `hip/hip_fp16.h`. On gfx1031 that one function is `v_dot2_f32_f16`; on
+gfx803 there is no packed fp16 arithmetic at all, so the same halves are decoded and the pair becomes
+two `v_mac_f32`. Same numbers, three times the instructions. `tools/arch_caps.py --conv --target`
+prints which of those three cases applies (`fp16 path`).
+
+## Verified on the host — 133 checks
 
 `tests/conv_check.cpp` compares against a **direct convolution in double**, written independently
 of the header's index helpers, and runs under ASan+UBSan: the gather reads caller memory at
@@ -90,8 +159,25 @@ sees it.
 | forward, NHWC | 3x3 pad 1, stride 2, dilation 2, 1x1, C=6, groups=2, depthwise, and a NCHW/NHWC equivalence on permuted data |
 | backward | dgrad and wgrad vs their own double references (incl. stride 2 and NHWC), **plus the adjoint identity** |
 | int8 | the packing predicate on both layouts, grouped and non-multiple-of-4 cases, and the measured index distances |
-| tiles | selection rules, LDS budget, and cross-tile agreement |
+| tiles | selection rules, the LDS budget for one **and** two buffers, and cross-tile agreement |
+| schedule | the double-buffered K loop transcribed on the host, at a reduction that is a multiple of `bk`, one that is not, and one shorter than a single K tile |
+| fp16 | exact against a double reference of the decoded operands, bounded against the originals, an odd reduction, and the filter conversion NCHW→NHWC |
+| inner loop | the register-blocked tile MAC and the fp16 pair MAC — the functions the kernel calls — each against a direct sum, with an odd K tile so the unpaired tail step runs |
 | mutations | transposed filter (with padding exchanged so the shape holds), clamped border, ignored dilation, rotated bias |
+
+The commands, for anyone re-running them:
+
+```bash
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat -DROCMLITE_CONV_HOST \
+    tests/conv_check.cpp -o /tmp/conv_check && /tmp/conv_check
+g++ -std=c++17 -fsyntax-only -I compat tests/device_syntax_check.cpp   # the device half parses
+./tests/run_tests.sh                                                  # 186 tests, 11 skipped
+```
+
+`device_syntax_check.cpp` exists because everything in the device block is preprocessed away on the
+host: it defines just enough HIP to *parse* the kernels, so a typo there fails here instead of on
+the first real build. It found one immediately (a `float*` initialised from the fp16 staging
+buffer).
 
 The **adjoint identity** is the strongest check here: `<dy, conv(x,w)>` must equal
 `<dgrad(dy,w), x>` and `<wgrad(x,dy), w>` for arbitrary `x` and `dy`. It is exact to rounding, needs
@@ -132,17 +218,16 @@ define gfx8.1. The claim that gfx803 has no dot instructions rests on LLVM's fea
 - **Nothing here has run on a GPU.** The host checks prove the index arithmetic, the tiling
   partition and the adjointness; they prove nothing about the kernels compiling, their LDS
   footprint in a real occupancy calculation, or their speed. Gate 1.
-- **No fp16 factor path.** `v_dot2_f32_f16` on gfx1031 and `v_pk_fma_f16` on gfx900/gfx90c are the
-  same loop with a different inner product, and the numerics question (fp16 factors against an
-  fp32 reference) is exactly what `tests/numeric_check.cpp` already covers for GEMM. It waits
-  because the conv kernel needs the packed-*pair* staging the GEMM path has, not because it is
-  unclear.
-- **No double-buffering of the LDS tiles.** Each K step is `stage; barrier; MAC; barrier`, so the
-  gather and the MAC never overlap. That is the single biggest structural win left on both targets
-  and it is a rewrite of the kernel loop, not a flag — it also needs a GPU to prove it is faster.
 - **The tile rules are arithmetic, not measurements.** M is much larger than N in real CNNs; that
-  is why the N tile is trimmed and the M tile grows. Whether 128x32x32 on gfx803 beats 64x64x32 is
+  is why the N tile is trimmed and the M tile grows. Whether 128x64x16 on gfx803 beats 64x64x32 is
   a question for a stopwatch, and per the standing rule nothing is tuned before it is measured.
-- **No reader for NHWC *weights* in NCHW models.** The filter layout follows the data layout, so a
-  caller converting a model's activations must convert its filters too. That is a one-function
-  transpose in the caller, deliberately not hidden here.
+  The double-buffer table above is the picker's output, not a benchmark.
+- **The fp16 *device* path emits no dot instruction from `conv.hpp`.** The header cannot include
+  `hip_fp16`, so it computes the instruction's arithmetic and the runtime's `rllFdot2` is what emits
+  `v_dot2_f32_f16`. Until gate 1, "one instruction per pair on gfx1031" is a statement about the
+  source and the ISA, not about an executed kernel.
+- **The gather is scalar.** `rllConvStage*` writes one element per thread: a 128-bit LDS store
+  (four reduction steps at once) would cut the store count by four, and on gfx803 SDWA is the only
+  way to read the gather's bytes without a shift. Neither is done, both are contained changes to
+  the stage functions, and both need the GPU to say whether they help — a wider store also makes the
+  bank-conflict pad ((`bk+1`)) insufficient, so it is not free.

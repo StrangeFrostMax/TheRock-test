@@ -239,12 +239,47 @@ class GraphContractTests(unittest.TestCase):
         for alloc in ("malloc(", "calloc(", "new ", "hipMalloc"):
             self.assertNotIn(alloc, stripped, f"conv.hpp uses {alloc}")
         self.assertIn("__launch_bounds__(256)", stripped)
-        for kernel in ("rllConvKernel", "rllConvDgradKernel", "rllConvWgradKernel"):
-            self.assertIn(kernel, stripped, f"{kernel} is missing: forward, dgrad and wgrad all ship")
-        # Each kernel stages LDS and needs exactly one barrier pair. That is fine inside a kernel
-        # (and is why the graph contract forbids barriers in the *attention* path, which is one
-        # thread per row and has no staging at all).
-        self.assertEqual(stripped.count("__syncthreads()"), 6, "three kernels, two barriers each")
+        for kernel in ("rllConvKernel", "rllConvDgradKernel", "rllConvWgradKernel",
+                       "rllConvKernelF16"):
+            self.assertIn(kernel, stripped, f"{kernel} is missing: forward, dgrad, wgrad and fp16 ship")
+        # Each kernel stages LDS and needs one barrier before its K loop plus one per iteration.
+        # That is fine inside a kernel (and is why the graph contract forbids barriers in the
+        # *attention* path, which is one thread per row and has no staging at all).
+        self.assertEqual(stripped.count("__syncthreads()"), 8, "four kernels, two barriers each")
+
+    def test_convolution_double_buffers_its_lds_tiles(self):
+        """The schedule is the point: stage the next K tile while multiplying the current one.
+
+        A single-buffered loop can only be `stage; barrier; MAC; barrier`, so the gather never
+        overlaps the arithmetic. What makes the overlap correct is that nothing writes the buffer
+        being read -- two buffers, alternating -- and that the tile chooser knows the cost, so a
+        tile that fits once but not twice is never picked.
+        """
+        stripped = strip_comments((COMPAT / "conv.hpp").read_text())
+        self.assertIn("extern __shared__ float lds[]", stripped,
+                      "the LDS tile must be sized by the launcher, not fixed at compile time")
+        self.assertIn("(lds, t, cur ^ 1)", stripped,
+                      "the next K tile must be staged into the other buffer")
+        self.assertIn("(lds, t, cur)", stripped, "and the current one multiplied")
+        self.assertGreaterEqual(stripped.count("cur ^= 1"), 4,
+                                "every kernel that stages must alternate its buffers")
+        self.assertIn("rllConvPickTile(32, g, 2)", stripped,
+                      "a double-buffered kernel must size its tile for two buffers")
+        # The old shape, a compile-time tile, is what the picker's budget was removed from.
+        self.assertIsNone(re.search(r"float sA\[\d+\]\[\d+\]", stripped),
+                          "a fixed tile array cannot follow the chosen tile")
+
+    def test_fp16_convolution_stages_halves_and_folds_pairs(self):
+        """v_dot2_f32_f16 multiplies *pairs*: both halves of a pair must come from one K tile."""
+        stripped = strip_comments((COMPAT / "conv.hpp").read_text())
+        self.assertIn("rllConvStageFwd16", stripped)
+        self.assertIn("rllConvMacF16", stripped)
+        self.assertIn("if(bk & 1)", stripped,
+                      "an odd K tile leaves one unpaired step; it must be handled, not dropped")
+        # Nothing in conv.hpp may call the builtin: emitting it needs __half2 from hip_fp16, and
+        # that include would make the header unbuildable on the host, where the conv is tested.
+        self.assertNotIn("__builtin_amdgcn_fdot2(", stripped,
+                         "conv.hpp is host-buildable; the builtin lives in the runtime kernel")
 
     def test_attention_kernel_needs_no_barrier(self):
         text = strip_comments((COMPAT / "attention.hpp").read_text())

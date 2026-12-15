@@ -50,6 +50,20 @@ class FallbackCompileTests(unittest.TestCase):
             self.assertEqual(build.returncode, 0, f"compile failed:\n{build.stderr}")
             return subprocess.run([str(binary)], capture_output=True, text=True)
 
+    def test_device_code_parses(self):
+        """The kernels are inside `#if defined(__HIPCC__)`, so every other test preprocesses them
+        away and a typo there costs a GPU session to find. `device_syntax_check.cpp` defines just
+        enough HIP to parse them -- not to run them -- and this compiles it with `-fsyntax-only`.
+
+        This proves the device code is syntactically valid and that the names it uses exist. It
+        proves nothing about what the kernels do.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd = [compiler(), "-std=c++17", "-fsyntax-only", f"-I{COMPAT}",
+                   str(HERE / "device_syntax_check.cpp")]
+            run = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_all_checks_pass(self):
         for source, flags, what in CASES:
             with self.subTest(source=source):
@@ -124,6 +138,17 @@ class FallbackCompileTests(unittest.TestCase):
         names = {line[len("CHECK "):] for line in run.stdout.splitlines()
                  if line.startswith("CHECK ")}
         required = [
+            # fp16 factors, the double-buffered schedule, and the filter conversion
+            "fp16 forward runs", "fp16 factors: matches a double reference of the decoded operands",
+            "fp16 factors: the error against the originals obeys the 2^-10 bound",
+            "fp16 forward handles an odd reduction length",
+            "an odd reduction length still matches the decoded reference",
+            "double-buffered schedule, 27-step reduction",
+            "double-buffered schedule, 72-step reduction",
+            "double-buffered schedule, reduction shorter than one K tile",
+            "the filter conversion makes the two layouts agree",
+            "the register-blocked tile MAC matches a direct sum",
+            "the fp16 pair MAC matches a direct sum, odd K tile included",
             "1x1 convolution", "3x3 pad 1", "3x3 stride 2", "3x3 dilation 2",
             "non-square 3x5 filter", "1x7 filter", "7x1 filter", "groups = 2", "depthwise",
             "batch 2", "bias is added per output channel", "ReLU", "padding is zero",
