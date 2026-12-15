@@ -47,6 +47,9 @@ constexpr int kBlockK = 32;
 std::atomic<unsigned long long> gDispatched{0};
 std::atomic<unsigned long long> gRejected{0};
 std::atomic<unsigned long long> gGemm{0};
+/// Calls that arrived inside a stream capture with host scalars, i.e. launches that a graph can
+/// record. Visible so "are we graph-friendly" is a number, not a belief.
+std::atomic<unsigned long long> gCaptured{0};
 
 void logOnce(const char* what)
 {
@@ -56,15 +59,76 @@ void logOnce(const char* what)
         std::fprintf(stderr, "[rocmlite-nonwmma] %s\n", what);
 }
 
+/// Host or device pointer? Cached, because `hipPointerGetAttributes` takes the runtime's
+/// pointer-tracking lock and alpha/beta are the same two addresses for every launch of a given
+/// problem. Direct-mapped, keyed on the exact pointer value.
+///
+/// A freed device pointer whose address is later reused by a host allocation would be
+/// misclassified as device; the consequence is a `hipMemcpy` that fails and a clean rejection,
+/// never a wrong number.
+enum class PtrKind
+{
+    host,
+    device,
+};
+
+PtrKind classifyPointer(const void* p)
+{
+    constexpr int kSlots = 16;
+    struct Entry
+    {
+        const void* p    = nullptr;
+        PtrKind     kind = PtrKind::host;
+    };
+    static Entry cache[kSlots];
+
+    const size_t slot = (reinterpret_cast<uintptr_t>(p) >> 4) % kSlots;
+    if(cache[slot].p == p)
+        return cache[slot].kind;
+
+    hipPointerAttribute_t attr{};
+    PtrKind               kind = PtrKind::host;
+    if(hipPointerGetAttributes(&attr, p) == hipSuccess && attr.type == hipMemoryTypeDevice)
+        kind = PtrKind::device;
+
+    cache[slot] = Entry{p, kind};
+    return kind;
+}
+
+/// Is this stream being captured into a graph?
+///
+/// This matters for performance, not just for correctness. Reading a device-resident alpha or
+/// beta needs a synchronous device-to-host copy, which is illegal inside a capture and is also a
+/// full stop in the middle of a launch sequence. A caller that captures -- PyTorch's graph mode,
+/// vLLM's decode graphs, anything repeating the same launch shape -- would either fail capture or
+/// silently serialise on it. Declining is the honest answer: it leaves the caller's clean
+/// not_implemented in place so it can pick a capture-safe path.
+enum class CaptureState
+{
+    none,
+    active,
+    unknown,
+};
+
+CaptureState captureState(hipStream_t stream)
+{
+    hipStreamCaptureStatus status = hipStreamCaptureStatusNone;
+    if(hipStreamIsCapturing(stream, &status) != hipSuccess)
+        return CaptureState::unknown;
+    if(status == hipStreamCaptureStatusNone)
+        return CaptureState::none;
+    if(status == hipStreamCaptureStatusActive)
+        return CaptureState::active;
+    return CaptureState::unknown;
+}
+
 /// True when *p* is a device pointer we must copy from rather than dereference.
 bool readScalarF32(const void* p, float& out)
 {
     if(p == nullptr)
         return false;
 
-    hipPointerAttribute_t attr{};
-    hipError_t            err = hipPointerGetAttributes(&attr, p);
-    if(err == hipSuccess && attr.type == hipMemoryTypeDevice)
+    if(classifyPointer(p) == PtrKind::device)
         return hipMemcpy(&out, p, sizeof(float), hipMemcpyDeviceToHost) == hipSuccess;
 
     // Host scalar. hipBLASLt keeps alpha/beta as a float for every compute type this
@@ -79,9 +143,7 @@ bool readScalarI32(const void* p, int& out)
     if(p == nullptr)
         return false;
 
-    hipPointerAttribute_t attr{};
-    hipError_t            err = hipPointerGetAttributes(&attr, p);
-    if(err == hipSuccess && attr.type == hipMemoryTypeDevice)
+    if(classifyPointer(p) == PtrKind::device)
         return hipMemcpy(&out, p, sizeof(int), hipMemcpyDeviceToHost) == hipSuccess;
 
     out = *static_cast<const int*>(p);
@@ -385,6 +447,7 @@ Stats stats()
     s.dispatched = gDispatched.load(std::memory_order_relaxed);
     s.rejected   = gRejected.load(std::memory_order_relaxed);
     s.gemmCount  = gGemm.load(std::memory_order_relaxed);
+    s.captured   = gCaptured.load(std::memory_order_relaxed);
     return s;
 }
 
@@ -393,6 +456,7 @@ void resetStats()
     gDispatched.store(0);
     gRejected.store(0);
     gGemm.store(0);
+    gCaptured.store(0);
 }
 
 bool tryDispatch(rocblaslt_handle        handle,
@@ -450,6 +514,18 @@ bool tryDispatch(rocblaslt_handle        handle,
     Epilogue ep{};
     if(!mapEpilogue(epilogue, ep))
         return reject("epilogue not implemented by the fallback");
+
+    // A capture in progress forbids the synchronous read a device-resident scalar needs. Host
+    // scalars are fine, so only the device case is declined.
+    const CaptureState capture = captureState(stream);
+    if(capture != CaptureState::none)
+    {
+        const bool deviceScalar = (alpha != nullptr && classifyPointer(alpha) == PtrKind::device)
+                                  || (beta != nullptr && classifyPointer(beta) == PtrKind::device);
+        if(deviceScalar)
+            return reject("stream capture with device-resident alpha/beta");
+        gCaptured.fetch_add(1, std::memory_order_relaxed);
+    }
 
     float alphaF = 0.0f;
     float betaF  = 0.0f;
