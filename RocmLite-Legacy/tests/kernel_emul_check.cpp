@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <random>
@@ -280,6 +281,22 @@ struct Case {
     const char*  label;
 };
 
+/// Every field of Conv2dParams, spelled out. `mk` below is the square, stride-1-ised shorthand; this
+/// one exists so that dilation, asymmetric padding and asymmetric stride can be written down at all
+/// -- none of the three was covered by any case until it existed.
+Conv2dParams mkx(int n, int c, int h, int w, int k, int r, int s, int padH, int padW, int strideH,
+                 int strideW, int dilH, int dilW, int groups,
+                 rocmlite::ConvLayout layout = rocmlite::ConvLayout::nchw) {
+    Conv2dParams p;
+    p.n = n; p.c = c; p.h = h; p.w = w; p.k = k; p.r = r; p.s = s;
+    p.pad_h = padH; p.pad_w = padW;
+    p.stride_h = strideH; p.stride_w = strideW;
+    p.dil_h = dilH; p.dil_w = dilW;
+    p.groups = groups;
+    p.layout = layout;
+    return p;
+}
+
 Conv2dParams mk(int n, int c, int h, int w, int k, int r, int s, int pad, int stride, int groups,
                 rocmlite::ConvLayout layout = rocmlite::ConvLayout::nchw) {
     Conv2dParams p;
@@ -291,14 +308,28 @@ Conv2dParams mk(int n, int c, int h, int w, int k, int r, int s, int pad, int st
     return p;
 }
 
+/// Every case that actually reached a kernel, so the coverage of the parameter space below is a
+/// statement about what ran rather than about what was written down.
+std::vector<Conv2dParams> gExecuted;
+
 void run_forward(const Case& cs, int wave, bool with_epilogue = false) {
     const Conv2dParams& p = cs.p;
     ConvGemmShape g;
-    if (!rocmlite::rllConvShape(p, &g)) return;
+    if (!rocmlite::rllConvShape(p, &g)) {
+        // A case with a shape the header rejects is a broken fixture, not a case that passed.
+        check(false, (std::string(cs.label) + " is a valid problem").c_str());
+        return;
+    }
 
     ConvLaunchPlan plan;
-    if (!rocmlite::rllConvPlanPass(p, wave, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::fwd, &plan))
+    if (!rocmlite::rllConvPlanPass(p, wave, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::fwd, &plan)) {
+        // A case whose plan is refused used to return here and report nothing: a silently skipped
+        // case is not a passing case.
+        check(false, (std::string(cs.label) + " plans at wave" + std::to_string(wave)).c_str(),
+              double(plan.shared));
         return;
+    }
+    gExecuted.push_back(p);
 
     std::mt19937 rng(99);
     const size_t nX = size_t(p.n) * p.c * p.h * p.w;
@@ -382,13 +413,20 @@ void run_forward(const Case& cs, int wave, bool with_epilogue = false) {
           worst);
 }
 
-void run_forward_f16(const Case& cs) {
+void run_forward_f16(const Case& cs, bool with_epilogue = false) {
     const Conv2dParams& p = cs.p;
     ConvGemmShape g;
-    if (!rocmlite::rllConvShape(p, &g)) return;
-    ConvLaunchPlan plan;
-    if (!rocmlite::rllConvPlanPass(p, 32, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::fwd, &plan))
+    if (!rocmlite::rllConvShape(p, &g)) {
+        // A case with a shape the header rejects is a broken fixture, not a case that passed.
+        check(false, (std::string(cs.label) + " is a valid problem").c_str());
         return;
+    }
+    ConvLaunchPlan plan;
+    if (!rocmlite::rllConvPlanPass(p, 32, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::fwd, &plan)) {
+        check(false, (std::string(cs.label) + " plans (fp16)").c_str(), double(plan.shared));
+        return;
+    }
+    gExecuted.push_back(p);
 
     std::mt19937 rng(123);
     const size_t nX = size_t(p.n) * p.c * p.h * p.w;
@@ -403,12 +441,15 @@ void run_forward_f16(const Case& cs) {
     for (size_t i = 0; i < nX; ++i) xd[i] = double(rocmlite::fp16_to_float(x16[i]));
     for (size_t i = 0; i < nW; ++i) wd[i] = double(rocmlite::fp16_to_float(w16[i]));
 
-    std::vector<float> bias(size_t(p.k), 0.0f);
+    std::vector<float> bias(size_t(p.k));
+    for (int i = 0; i < p.k; ++i) bias[size_t(i)] = -0.35f + 0.2f * float(i % 5);
     std::vector<float> out(size_t(p.n) * p.k * g.p * g.q, 0.0f);
+    const int hasBias = with_epilogue ? 1 : 0;
+    const int relu    = with_epilogue ? 1 : 0;
     poisonLds();
     runGrid(plan, [&](const ConvLaunchPlan& pl) {
-        rocmlite::rllConvKernelF16(x16.data(), w16.data(), p, pl.g, pl.t, 0, bias.data(), 0,
-                                   out.data());
+        rocmlite::rllConvKernelF16(x16.data(), w16.data(), p, pl.g, pl.t, hasBias, bias.data(),
+                                   relu, out.data());
     });
     // The halves live in the same index arithmetic as fp32, so the request is half -- and the
     // kernel must stay inside that half, not the full fp32 size.
@@ -416,7 +457,19 @@ void run_forward_f16(const Case& cs) {
     check(overrun < 0, (std::string(cs.label) + " fp16 LDS overrun").c_str(), double(overrun));
     // The kernel is expected to reproduce the *decoded* operands, so the residue is fp32
     // accumulation over up to c*r*s terms.
-    const auto   ref = ref_forward(p, xd, wd);
+    auto ref = ref_forward(p, xd, wd);
+    if (with_epilogue) {
+        for (int b = 0; b < p.n; ++b)
+            for (int ko = 0; ko < p.k; ++ko)
+                for (int pi = 0; pi < g.p; ++pi)
+                    for (int qi = 0; qi < g.q; ++qi) {
+                        const size_t where = (p.layout == rocmlite::ConvLayout::nchw)
+                                                 ? ((size_t(b) * p.k + ko) * g.p + pi) * g.q + qi
+                                                 : ((size_t(b) * g.p + pi) * g.q + qi) * p.k + ko;
+                        const double v = ref[where] + double(bias[size_t(ko)]);
+                        ref[where]     = (v < 0.0) ? 0.0 : v;
+                    }
+    }
     const double worst = worst_diff(ref, out);
     check(worst < 1e-4, (std::string(cs.label) + " (fp16 kernel)").c_str(), worst);
 }
@@ -424,10 +477,17 @@ void run_forward_f16(const Case& cs) {
 void run_dgrad(const Case& cs, int wave) {
     const Conv2dParams& p = cs.p;
     ConvGemmShape g;
-    if (!rocmlite::rllConvShape(p, &g)) return;
-    ConvLaunchPlan plan;
-    if (!rocmlite::rllConvPlanPass(p, wave, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::dgrad, &plan))
+    if (!rocmlite::rllConvShape(p, &g)) {
+        // A case with a shape the header rejects is a broken fixture, not a case that passed.
+        check(false, (std::string(cs.label) + " is a valid problem").c_str());
         return;
+    }
+    ConvLaunchPlan plan;
+    if (!rocmlite::rllConvPlanPass(p, wave, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::dgrad, &plan)) {
+        check(false, (std::string(cs.label) + " dgrad plans").c_str(), double(plan.shared));
+        return;
+    }
+    gExecuted.push_back(p);
 
     std::mt19937 rng(7);
     const size_t nX = size_t(p.n) * p.c * p.h * p.w;
@@ -461,10 +521,17 @@ void run_dgrad(const Case& cs, int wave) {
 void run_wgrad(const Case& cs) {
     const Conv2dParams& p = cs.p;
     ConvGemmShape g;
-    if (!rocmlite::rllConvShape(p, &g)) return;
-    ConvLaunchPlan plan;
-    if (!rocmlite::rllConvPlanPass(p, 32, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::wgrad, &plan))
+    if (!rocmlite::rllConvShape(p, &g)) {
+        // A case with a shape the header rejects is a broken fixture, not a case that passed.
+        check(false, (std::string(cs.label) + " is a valid problem").c_str());
         return;
+    }
+    ConvLaunchPlan plan;
+    if (!rocmlite::rllConvPlanPass(p, 32, rocmlite::RLL_CONV_LDS_PER_CU, ConvPass::wgrad, &plan)) {
+        check(false, (std::string(cs.label) + " wgrad plans").c_str(), double(plan.shared));
+        return;
+    }
+    gExecuted.push_back(p);
 
     std::mt19937 rng(11);
     const size_t nX = size_t(p.n) * p.c * p.h * p.w;
@@ -491,6 +558,52 @@ void run_wgrad(const Case& cs) {
     check(worst < 1e-4, (std::string(cs.label) + " wgrad").c_str(), worst);
 }
 
+// ------------------------------------------------------------- does the case list cover the knobs?
+//
+// Every field of Conv2dParams changes the numbers, and a field that only ever holds one value is a
+// field no case tests -- which is how dilation, asymmetric padding and asymmetric stride went
+// unexercised through eleven cases and 70 checks. These are statements about the cases that
+// *executed*, registered as they reached a kernel.
+bool any_of(const std::function<bool(const Conv2dParams&)>& pred) {
+    for (const Conv2dParams& p : gExecuted)
+        if (pred(p))
+            return true;
+    return false;
+}
+
+void audit_case_coverage() {
+    using L = rocmlite::ConvLayout;
+    check(gExecuted.size() >= 30, "the case list is large enough to audit", double(gExecuted.size()));
+
+    check(any_of([](const Conv2dParams& p) { return p.layout == L::nchw; }), "a NCHW case ran");
+    check(any_of([](const Conv2dParams& p) { return p.layout == L::nhwc; }), "an NHWC case ran");
+    check(any_of([](const Conv2dParams& p) { return p.n > 1; }), "a batched case ran (n > 1)");
+    check(any_of([](const Conv2dParams& p) { return p.groups > 1 && p.k % p.groups == 0; }),
+          "a grouped case ran");
+    check(any_of([](const Conv2dParams& p) { return p.groups == p.c && p.groups == p.k; }),
+          "a depthwise case ran");
+    check(any_of([](const Conv2dParams& p) { return p.stride_h > 1 || p.stride_w > 1; }),
+          "a strided case ran");
+    check(any_of([](const Conv2dParams& p) { return p.stride_h != p.stride_w; }),
+          "an asymmetric stride ran");
+    check(any_of([](const Conv2dParams& p) { return p.dil_h > 1 || p.dil_w > 1; }),
+          "a dilated case ran");
+    check(any_of([](const Conv2dParams& p) { return p.dil_h != p.dil_w; }),
+          "an asymmetric dilation ran");
+    check(any_of([](const Conv2dParams& p) { return p.pad_h != p.pad_w; }),
+          "an asymmetric padding ran");
+    check(any_of([](const Conv2dParams& p) { return p.pad_h > 0 || p.pad_w > 0; }),
+          "a padded case ran");
+    check(any_of([](const Conv2dParams& p) { return p.pad_h == 0 && p.pad_w == 0; }),
+          "an unpadded case ran");
+    check(any_of([](const Conv2dParams& p) { return p.r != p.s; }),
+          "a non-square filter ran");
+    check(any_of([](const Conv2dParams& p) { return p.k > 64; }),
+          "a case needing two column blocks ran (k > 64)");
+    check(any_of([](const Conv2dParams& p) { return p.c != p.k; }),
+          "a case where channels in and out differ ran");
+}
+
 }  // namespace
 
 int main() {
@@ -509,6 +622,19 @@ int main() {
         {mk(1, 16, 9, 9, 100, 3, 3, 1, 1, 1), "wide k, two column blocks"},
         // Channel count that is neither a multiple of the tile nor of four.
         {mk(1, 5, 8, 8, 3, 3, 3, 1, 1, 1), "5 channels, 3 filters"},
+        // The three parameters no case used to touch: dilation, asymmetric padding, asymmetric
+        // stride. Each changes the tap arithmetic rather than the tiling, so a bug in any of them
+        // is invisible to every other case here.
+        {mkx(1, 8, 9, 9, 6, 3, 3, 2, 2, 1, 1, 2, 2, 1), "dilation 2"},
+        {mkx(1, 8, 9, 9, 6, 3, 3, 2, 2, 1, 2, 2, 2, 1), "dilation 2, stride 2"},
+        {mkx(1, 8, 9, 9, 6, 3, 3, 2, 1, 1, 1, 1, 1, 1), "pad 2x1"},
+        {mkx(1, 8, 9, 7, 6, 3, 3, 1, 1, 2, 1, 1, 1, 1), "stride 2x1"},
+        {mkx(1, 8, 9, 17, 6, 3, 5, 2, 1, 2, 1, 1, 3, 1), "stride 2x1, dilation 1x3, 3x5 filter"},
+        {mkx(1, 1, 8, 8, 1, 3, 3, 1, 1, 1, 1, 1, 1, 1), "one channel in, one out"},
+        {mkx(2, 5, 9, 9, 7, 3, 3, 1, 1, 1, 1, 1, 1, 1, rocmlite::ConvLayout::nhwc),
+         "NHWC, two images"},
+        {mkx(1, 8, 7, 7, 8, 3, 3, 1, 1, 2, 2, 1, 1, 8, rocmlite::ConvLayout::nhwc),
+         "NHWC depthwise stride 2"},
     };
 
     for (const Case& cs : fwd_cases) {
@@ -523,17 +649,37 @@ int main() {
 
     run_forward_f16({mk(1, 4, 9, 9, 6, 3, 3, 1, 1, 1), "3x3 pad 1, fp16 factors"});
     run_forward_f16({mk(1, 4, 7, 7, 4, 3, 3, 1, 1, 2), "groups = 2, fp16 factors"});
+    run_forward_f16({mk(1, 4, 9, 9, 6, 3, 3, 1, 1, 1), "3x3 pad 1, fp16 factors, bias + relu"}, true);
+    run_forward_f16({mkx(1, 4, 9, 9, 8, 3, 3, 2, 1, 1, 1, 1, 2, 1), "pad 2x1, fp16 factors"});
+    run_forward_f16({mk(1, 4, 7, 7, 4, 3, 3, 1, 1, 4), "depthwise, fp16 factors"});
+    run_forward_f16({mk(1, 5, 9, 9, 3, 3, 3, 1, 1, 1, rocmlite::ConvLayout::nhwc),
+                     "NHWC, 5 channels / 3 filters, fp16 factors"});
 
     run_dgrad({mk(1, 6, 9, 9, 4, 3, 3, 1, 1, 1), "3x3 pad 1"}, 32);
     run_dgrad({mk(1, 6, 9, 9, 4, 3, 3, 1, 2, 1), "3x3 stride 2"}, 32);
     run_dgrad({mk(1, 4, 9, 9, 4, 3, 3, 1, 1, 2), "groups = 2"}, 64);
     run_dgrad({mk(1, 6, 9, 9, 4, 3, 3, 1, 1, 1, rocmlite::ConvLayout::nhwc), "NHWC"}, 32);
     run_dgrad({mk(1, 4, 9, 9, 4, 3, 3, 1, 1, 2, rocmlite::ConvLayout::nhwc), "NHWC, groups = 2"}, 64);
+    // dgrad's tap is where dilation and stride interact: the divisibility rule has to run on the
+    // dilated offset, or the gradient lands on the wrong input pixel.
+    run_dgrad({mkx(1, 6, 9, 9, 4, 3, 3, 2, 2, 1, 1, 2, 2, 1), "dilation 2"}, 32);
+    run_dgrad({mkx(1, 6, 9, 9, 4, 3, 3, 2, 1, 2, 1, 1, 1, 1), "pad 2x1, stride 2x1"}, 32);
+    run_dgrad({mkx(1, 6, 9, 9, 4, 3, 3, 1, 1, 3, 3, 1, 1, 1), "stride 3"}, 64);
+    run_dgrad({mkx(1, 6, 9, 9, 6, 3, 3, 1, 1, 2, 2, 1, 1, 6), "depthwise stride 2"}, 32);
+    run_dgrad({mkx(2, 4, 9, 9, 4, 3, 3, 1, 1, 1, 1, 1, 1, 1, rocmlite::ConvLayout::nhwc),
+               "NHWC, two images"}, 32);
 
     run_wgrad({mk(1, 6, 9, 9, 4, 3, 3, 1, 1, 1), "3x3 pad 1"});
     run_wgrad({mk(1, 6, 7, 7, 4, 3, 3, 1, 2, 1), "3x3 stride 2"});
     run_wgrad({mk(1, 4, 7, 7, 4, 3, 3, 1, 1, 2), "groups = 2"});
     run_wgrad({mk(1, 6, 9, 9, 4, 3, 3, 1, 1, 1, rocmlite::ConvLayout::nhwc), "NHWC"});
+    run_wgrad({mkx(1, 6, 9, 9, 4, 3, 3, 2, 2, 1, 1, 2, 2, 1), "dilation 2"});
+    run_wgrad({mkx(1, 6, 9, 7, 4, 3, 3, 2, 1, 2, 1, 1, 1, 1), "pad 2x1, stride 2x1"});
+    run_wgrad({mkx(1, 6, 7, 7, 6, 3, 3, 1, 1, 2, 2, 1, 1, 6), "depthwise stride 2"});
+    run_wgrad({mkx(2, 4, 9, 9, 4, 3, 3, 1, 1, 1, 1, 1, 1, 1, rocmlite::ConvLayout::nhwc),
+               "NHWC, two images"});
+
+    audit_case_coverage();
 
     std::printf("%s: %d checks, %d failures\n", failures ? "FAILED" : "PASSED", checks, failures);
     return failures ? 1 : 0;

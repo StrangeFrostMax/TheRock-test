@@ -120,9 +120,11 @@ The second executed gate, added because "the kernels have never run" was true fo
 `tests/kernel_emul_check.cpp` compiles the literal kernel bodies against an emulating stub HIP
 runtime (`tests/hip_stub`, `-DRLL_HIP_EMULATE`) -- `threadIdx`/`blockIdx` as `thread_local`, a
 counting barrier for `__syncthreads()`, two flat 64 kB LDS buffers -- and drives one host thread per
-lane. 70 checks: forward, fp16, dgrad and wgrad against independent double references, both wave
+lane. 144 checks: forward, fp16, dgrad and wgrad against independent double references, both wave
 sizes, NCHW and NHWC, groups, depthwise, stride, bias+ReLU, a 100-channel layer with two column
-blocks, and a poison-the-LDS check: the buffer is filled with `1e30`, so a write past `plan.shared` (or
+blocks, dilation, asymmetric padding and stride, and an audit that every knob of `Conv2dParams` is
+covered by a case that actually executed (a case with an impossible shape or a refused plan is a
+failure, not a skip), and a poison-the-LDS check: the buffer is filled with `1e30`, so a write past `plan.shared` (or
 `plan.shared16`) fails, and so does multiplying an operand the stage never wrote. Guards: five
 mutations applied to a copy of `compat/rocmlite/` must fail, and the schedule runs clean under
 ThreadSanitizer (with the barrier removed, ThreadSanitizer reports four races). It found the fp16 launch asking the driver for the fp32 LDS size, which is twice what the

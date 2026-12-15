@@ -85,6 +85,19 @@ class KernelEmulationTests(unittest.TestCase):
             run = subprocess.run([str(binary)], capture_output=True, text=True, timeout=1800)
             return (*_counts(run.stdout), run.stdout + run.stderr)
 
+    def _mutant_case(self, needle: str, replacement: str) -> tuple[int, int, str]:
+        """Patch a copy of the harness's own case list, then build and run it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "kernel_emul_check.cpp"
+            text = SOURCE.read_text()
+            self.assertGreaterEqual(text.count(needle), 1, f"the case is gone: {needle!r}")
+            source.write_text(text.replace(needle, replacement))
+            binary = Path(tmp) / "emul"
+            build = _compile(binary, [HIP_STUB, COMPAT], source=source)
+            self.assertEqual(build.returncode, 0, f"compile failed:\n{build.stderr}")
+            run = subprocess.run([str(binary)], capture_output=True, text=True, timeout=1800)
+            return (*_counts(run.stdout), run.stdout + run.stderr)
+
     def test_the_kernels_execute_and_match_the_reference(self):
         """Forward, fp16, dgrad and wgrad, on every shape the harness lists, both wave sizes.
 
@@ -93,7 +106,7 @@ class KernelEmulationTests(unittest.TestCase):
         """
         run = self._run([HIP_STUB, COMPAT])
         checks, failures = _counts(run.stdout)
-        self.assertGreaterEqual(checks, 60, f"the harness ran too little:\n{run.stdout}")
+        self.assertGreaterEqual(checks, 130, f"the harness ran too little:\n{run.stdout}")
         self.assertEqual(failures, 0, run.stdout)
         self.assertEqual(run.returncode, 0, run.stderr)
 
@@ -190,8 +203,23 @@ class KernelEmulationTests(unittest.TestCase):
                 self.skipTest("ThreadSanitizer cannot start in this environment")
             self.assertNotIn("data race", output, output)
             checks, failures = _counts(run.stdout)
-            self.assertGreaterEqual(checks, 60, output)
+            self.assertGreaterEqual(checks, 130, output)
             self.assertEqual(failures, 0, output)
+
+    def test_a_case_that_never_reaches_a_kernel_is_a_failure(self):
+        """The harness had two silent skips: an invalid shape, and a refused plan.
+
+        Both `return`ed, so a case could sit in the list looking like coverage while never running
+        -- and three of mine did, including a "depthwise" case with C=4 and K=8. Mutation: make a
+        case's K indivisible by its groups, which the shape check rejects.
+        """
+        checks, failures, output = self._mutant_case(
+            '{mk(1, 8, 8, 8, 8, 1, 1, 0, 1, 1), "1x1"}',
+            '{mk(1, 8, 8, 8, 7, 1, 1, 0, 1, 2), "1x1"}',
+        )
+        self.assertGreater(checks, 0, output)
+        self.assertGreater(failures, 0, "a case with an impossible shape was skipped silently")
+        self.assertIn("is a valid problem", output)
 
     def test_the_references_do_not_call_the_code_under_test(self):
         """A reference that used `rllConvInputIndex` would agree with a bug in it.
