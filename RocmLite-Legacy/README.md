@@ -37,6 +37,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
 | `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
+| `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM over the existing tiling, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU | `[host-verified]` 58 checks against a direct double convolution, 5 mutation checks, ASan-clean; device kernel needs `hipcc` + GPU |
 | `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, int8/int4 KV cache, device kernel | `[host-verified]` 47 checks against a double reference; device kernel needs `hipcc` + GPU |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/wave_audit.py` | Wave-width audit: no `warpSize`, no wave intrinsics, no hardcoded lanes; capability model checked against MOAT's arch table | `[host-verified]` 7 tests, including a planted-fault self-test |
@@ -245,6 +246,8 @@ docs/gcn4.md         gfx803/Polaris: the verified instruction set, what runs the
                      upstream components still support the arch at 10.4
 docs/rocr.md         would a replacement ROCr runtime be faster? where launch time goes, what a
                      runtime can and cannot win, and the capture fix that was ours to make
+docs/conv.md         convolution without MIOpen: why implicit GEMM, the gather, the 58 host checks,
+                     and what gfx803 versus gfx1031 can actually do with it
 docs/attention.md    fused attention on VALU-only targets: MHA/MQA/GQA, causal/sliding/custom
                      masks, ALiBi, decode, paged KV - all verified against a double reference
 docs/graphs.md       the HIP-graph contract per path: what is captured, what is refused, what

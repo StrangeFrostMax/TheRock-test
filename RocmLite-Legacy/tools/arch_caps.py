@@ -371,6 +371,59 @@ def int8_strategy(gfx: str) -> Dict[str, str]:
     }
 
 
+def conv_strategy(gfx: str) -> Dict[str, str]:
+    """What a convolution can use on this target, instruction by instruction.
+
+    MIOpen has no gfx803 and no gfx1031, so on both the convolution is this project's problem:
+    `compat/rocmlite/conv.hpp` runs it as an implicit GEMM over the same tiling the GEMM fallback
+    uses. What differs between the two targets is exactly the instruction set, and stating it per
+    target is the difference between "we wrote a convolution" and "we wrote the convolution this
+    piece of silicon can do".
+
+    Nothing here is a speed claim: none of it has run on a GPU (gate 1).
+    """
+    c = lookup(gfx)
+    if c is None:
+        return describe_unknown(gfx)
+
+    inner: List[str] = []
+    if c.dot4_i8:
+        inner.append("v_dot4_i32_i8 for int8 factors (4 products per instruction)")
+    # dot2_f16 is tri-state ("yes"/"no"/"unverified"), and a non-empty string is truthy -- reading
+    # it as a bool made gfx803 claim v_dot2_f32_f16, an instruction it does not have. Test for the
+    # value, never for truthiness.
+    if c.dot2_f16 == "yes":
+        inner.append("v_dot2_f32_f16 for fp16 factors into an fp32 accumulator")
+    elif c.dot2_f16 == "unverified":
+        inner.append("no dot for fp16: v_dot2_f32_f16 is unverified on this part and is not claimed")
+    elif c.packed_f16:
+        inner.append("v_pk_fma_f16 (packed fp16 multiply-add; halves are unpacked for fp32 sum)")
+    else:
+        inner.append("scalar v_mac_f32 only: no packed fp16 on this part, and no dot")
+
+    notes: List[str] = []
+    if c.sdwa:
+        notes.append("SDWA reads the gather's bytes in place, saving the shift/mask pair per tap")
+    if c.dpp:
+        notes.append("DPP permutes per-lane partials across the 4x4 register tile without LDS")
+    if c.wave == 64:
+        notes.append("wave64: 64 lanes over a 64-row output tile means two rows per lane")
+    else:
+        notes.append("wave32: 32 lanes over a 64-row output tile means one row per lane, 2 waves")
+
+    return {
+        "verdict": "implicit GEMM on VALU"
+                   + (", int8-capable" if c.dot4_i8 else ", fp32/fp16 only"),
+        "how": "; ".join(inner + notes),
+        "inner_product": inner[0],
+        "family": c.family,
+        "wave": str(c.wave),
+        # Stated because it is the thing people assume: there is no matrix-core convolution here,
+        # and there could not be one anyway -- rocWMMA/MFMA are GEMM-shaped instructions.
+        "matrix_cores": "none (MFMA/WMMA absent on this part, and GEMM-only where present)",
+    }
+
+
 def matmul_strategy(gfx: str) -> Dict[str, str]:
     """What does a dense GEMM take on this target?"""
     c = lookup(gfx)
@@ -468,6 +521,7 @@ def report(gfx: str) -> str:
         f"{c.gfx}  ({c.family})",
         f"  capabilities : {', '.join(flags)}",
         f"  dense GEMM    : {matmul_strategy(gfx)['verdict']} - {matmul_strategy(gfx)['how']}",
+        f"  convolution   : {conv_strategy(gfx)['how']}",
         f"  note          : {c.note}" if c.note else "",
         f"  source        : {c.source}",
     ]
@@ -484,6 +538,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--verify", action="store_true", help="check repo-derived facts against --tree")
     ap.add_argument("--tree", type=Path)
     ap.add_argument("--from-target", help="compute a bytecode re-target verdict")
+    ap.add_argument("--conv", action="store_true", help="show the convolution plan for --target")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
@@ -506,6 +561,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     if args.from_target:
         args.from_target = normalise_arch(args.from_target) or args.from_target
+
+    if args.conv:
+        plan = conv_strategy(args.target)
+        print(f"{args.target}: {plan['verdict']}")
+        print(f"  {plan['how']}")
+        print(f"  matrix cores: {plan['matrix_cores']}")
+        return 0
 
     if args.from_target:
         verdict = bytecode_strategy(args.from_target, args.target)

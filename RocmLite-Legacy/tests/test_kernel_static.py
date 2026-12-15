@@ -227,6 +227,23 @@ class GraphContractTests(unittest.TestCase):
         for call in CAPTURE_HOSTILE:
             self.assertNotIn(call, text, f"attention.hpp uses {call}; the kernel must stay pure")
 
+    def test_convolution_header_is_host_testable_and_allocates_nothing(self):
+        """conv.hpp has the same contract as attention.hpp: HIP-free for the host build, and no
+        allocation, so the same code that is verified is the code the kernel runs."""
+        text = (COMPAT / "conv.hpp").read_text()
+        stripped = strip_comments(text)
+        for include in ("hip/hip_runtime.h", "hip/hip_fp16.h", "rocwmma", "miopen"):
+            self.assertNotIn(include, text)
+        self.assertIn("ROCMLITE_CONV_HOST", text)
+        self.assertIn("RLL_CONV_HOST_ALGORITHM", stripped)
+        for alloc in ("malloc(", "calloc(", "new ", "hipMalloc"):
+            self.assertNotIn(alloc, stripped, f"conv.hpp uses {alloc}")
+        self.assertIn("__launch_bounds__(256)", stripped)
+        self.assertIn("rllConvKernel", stripped)
+        # The kernel's staging is LDS + two barriers; that is fine inside a kernel (and is why the
+        # graph contract forbids them in the *attention* path, which is one thread per row).
+        self.assertEqual(stripped.count("__syncthreads()"), 2)
+
     def test_attention_kernel_needs_no_barrier(self):
         text = strip_comments((COMPAT / "attention.hpp").read_text())
         self.assertNotIn("__syncthreads", text,
