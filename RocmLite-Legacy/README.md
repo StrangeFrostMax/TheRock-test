@@ -257,6 +257,9 @@ docs/attention.md    fused attention on VALU-only targets: MHA/MQA/GQA, causal/s
                      masks, ALiBi, decode, paged KV - all verified against a double reference
 docs/graphs.md       the HIP-graph contract per path: what is captured, what is refused, what
                      is statically enforced, and the four runs that would prove the rest
+docs/port-openvino-sycl.md
+                     porting this convolution to OpenVINO and SYCL: what is backend-independent,
+                     the sequencing contract, phase exits, gates - a plan, executed nowhere
 compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim
 dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file
