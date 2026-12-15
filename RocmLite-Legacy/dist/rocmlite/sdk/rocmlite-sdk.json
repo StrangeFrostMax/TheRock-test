@@ -1,0 +1,142 @@
+{
+  "edition": "RocmLite",
+  "rocm_version": "10.4.0",
+  "prefix": "@PREFIX@",
+  "targets": [
+    "gfx1031"
+  ],
+  "cmake_args": [
+    "-DTHEROCK_ENABLE_ALL=OFF",
+    "-DTHEROCK_RESET_FEATURES=ON",
+    "-DTHEROCK_ENABLE_COMPILER=ON",
+    "-DTHEROCK_ENABLE_CORE_RUNTIME=ON",
+    "-DTHEROCK_ENABLE_HIP_RUNTIME=ON",
+    "-DTHEROCK_ENABLE_HIP=ON",
+    "-DTHEROCK_ENABLE_BLAS=ON",
+    "-DTHEROCK_ENABLE_FFT=ON",
+    "-DTHEROCK_ENABLE_RAND=ON",
+    "-DTHEROCK_ENABLE_PRIM=ON",
+    "-DTHEROCK_ENABLE_SPARSE=ON",
+    "-DTHEROCK_ENABLE_SOLVER=ON",
+    "-DTHEROCK_ENABLE_ROCALUTION=ON",
+    "-DTHEROCK_ENABLE_MIOPEN=ON",
+    "-DTHEROCK_ENABLE_HIPDNN=ON",
+    "-DTHEROCK_ENABLE_RPP=ON",
+    "-DTHEROCK_ENABLE_RCCL=ON",
+    "-DTHEROCK_ENABLE_LIBHIPCXX=ON",
+    "-DTHEROCK_ENABLE_ROCJPEG=ON",
+    "-DTHEROCK_ENABLE_ROCDECODE=ON",
+    "-DTHEROCK_ENABLE_ROCM_LITE_LEGACY=ON",
+    "-DTHEROCK_AMDGPU_TARGETS=gfx1031",
+    "-DCMAKE_INSTALL_PREFIX=@PREFIX@",
+    "-DhipBLASLt_CMAKE_ARGS=-DROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=ON"
+  ],
+  "components": {
+    "enabled": {
+      "BLAS": "rocBLAS, hipBLAS, hipBLASLt (patched here) - the matmuls PyTorch uses",
+      "FFT": "rocFFT/hipFFT - spectral layers, FFT-based convolution",
+      "RAND": "rocRAND/hipRAND - dropout, initialisation, sampling",
+      "PRIM": "rocPRIM/hipCUB/rocThrust - reductions, scans, sorts",
+      "SPARSE": "rocSPARSE/hipSPARSE - sparse attention and SpMM",
+      "SOLVER": "rocSOLVER - LU/QR/Cholesky",
+      "ROCALUTION": "iterative solvers over SPARSE/BLAS",
+      "MIOPEN": "convolution, pooling, RNN, batchnorm - the vision stack",
+      "HIPDNN": "graph API in front of MIOpen/hipBLASLt providers",
+      "RPP": "image augmentation and colour conversion",
+      "RCCL": "multi-GPU collectives for training",
+      "LIBHIPCXX": "CUDA-shaped C++ standard library",
+      "ROCJPEG": "JPEG decode on the GPU (vision pipelines)",
+      "ROCDECODE": "video decode (vision pipelines)"
+    },
+    "skipped": {
+      "ROCWMMA": "WMMA instructions only; compat/rocmlite/wmma.hpp provides the API over VALU",
+      "HIPTENSOR": "contraction kernels generated for matrix cores; route einsum to the VALU GEMM",
+      "COMPOSABLE_KERNEL": "MFMA/WMMA schemes; a VALU backend is a separate project"
+    }
+  },
+  "flag_requires": {
+    "THEROCK_ENABLE_ROCM_LITE_LEGACY": {
+      "requires": "patch P5 (apply_patches.py --with therock)",
+      "if_absent": "the flag is inert and hipBLASLt stays excluded for gfx103X"
+    },
+    "hipBLASLt_CMAKE_ARGS": {
+      "requires": "patch P4 (apply_patches.py) in rocm-libraries/hipblaslt",
+      "if_absent": "the option does not exist; the fallback is never compiled"
+    }
+  },
+  "env": {
+    "ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA": {
+      "value": "1",
+      "why": "runtime gate for the VALU fallback (default OFF upstream)"
+    },
+    "ROCBLASLT_TENSILE_LIBPATH": {
+      "value": "{prefix}/lib/hipblaslt",
+      "why": "where the generated logic lives"
+    },
+    "LD_LIBRARY_PATH": {
+      "value": "{prefix}/lib:$LD_LIBRARY_PATH",
+      "why": "so the loader finds the new libraries first"
+    },
+    "PATH": {
+      "value": "{prefix}/bin:$PATH",
+      "why": "hipsmi/hipconfig/bench tools"
+    },
+    "ROCMLITE_COMPAT_INCLUDE": {
+      "value": "{prefix}/include/rocmlite",
+      "why": "the soft fallback headers"
+    }
+  },
+  "env_optional": {
+    "HSA_OVERRIDE_GFX_VERSION": {
+      "value": "10.3.0",
+      "why": "only when consuming prebuilt gfx1030 payloads (e.g. a stock MIOpen DB). It makes the runtime report the card as a different stepping; setting it blindly hides real target mismatches."
+    }
+  },
+  "excluded_by_target_table": {
+    "gfx1031": [
+      "composable_kernel",
+      "hipBLASLt",
+      "hipSPARSELt",
+      "hipTensor",
+      "rocWMMA",
+      "rocprofiler-compute"
+    ]
+  },
+  "feature_routes": {
+    "mfma": {
+      "gfx1031": "emulated"
+    },
+    "wmma": {
+      "gfx1031": "emulated"
+    },
+    "packed_f16": {
+      "gfx1031": "native"
+    },
+    "dot2_f16": {
+      "gfx1031": "emulated"
+    },
+    "dot4_i8": {
+      "gfx1031": "emulated"
+    },
+    "fp8": {
+      "gfx1031": "emulated"
+    },
+    "sparse24": {
+      "gfx1031": "emulated"
+    },
+    "fp64_fast": {
+      "gfx1031": "emulated"
+    }
+  },
+  "install_layout": [
+    "lib/libhipblaslt.so* + lib/hipblaslt/*.dat (logic)",
+    "lib/libmiopen.so* + share/miopen/db (convolution solver DB)",
+    "lib/librocblas.so*, librocfft.so*, librocrand.so*, librocsparse.so*, librocsolver.so*",
+    "lib/libamdhip64.so (HIP runtime), lib/libhsa-runtime64.so",
+    "include/hipblaslt, include/miopen, ... (headers)",
+    "include/rocmlite/{limits,numeric,sparse24,wmma}.hpp (fallback layer)",
+    "bin/{hipconfig,hipblaslt-bench,hipblaslt-sequence,...}",
+    ".info/version (the version stamp tools read)"
+  ],
+  "errors": []
+}

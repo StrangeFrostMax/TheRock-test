@@ -213,6 +213,18 @@ cp -a "$here/rocmlite/." "$dest/rocmlite/"
 cp "$here/rocmlite.patch" "$dest/rocmlite/rocmlite.patch"
 cp "$here/MANIFEST.final.sha256" "$dest/rocmlite/MANIFEST.final.sha256"
 
+if [ -f "$here/rocmlite/sdk/rocmlite-env.sh" ]; then
+    sed "s|@PREFIX@|$dest|g" "$here/rocmlite/sdk/rocmlite-env.sh" > "$dest/rocmlite-env.sh"
+    chmod +x "$dest/rocmlite-env.sh"
+    mkdir -p "$dest/.info"
+    cp "$here/rocmlite/sdk/.info/version" "$dest/.info/version"
+    cp "$here/rocmlite/sdk/rocmlite-sdk.json" "$dest/rocmlite/rocmlite-sdk.json"
+fi
+if [ -d "$here/rocmlite/compat/rocmlite" ]; then
+    mkdir -p "$dest/include"
+    cp -a "$here/rocmlite/compat/rocmlite" "$dest/include/"
+fi
+
 n_logic=$(find "$dest/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full" \
               -name '*_RocmLite.yaml' 2>/dev/null | wc -l)
 echo
@@ -220,6 +232,9 @@ echo "RocmLite code base ready: $dest"
 echo "  patched sources : projects/hipblaslt/{library,tensilelite}"
 echo "  logic libraries : $n_logic generated documents"
 echo "  tools + records : $dest/rocmlite  (see rocmlite/README.md)"
+echo "  fallback headers: $dest/include/rocmlite/*.hpp"
+echo "  version stamp   : $dest/.info/version ($(cat "$dest/.info/version" 2>/dev/null || echo missing))"
+echo "  environment     : source $dest/rocmlite-env.sh"
 echo
 echo "Next (needs a real ROCm toolchain):"
 echo "  cmake -S projects/hipblaslt -B build -DGPU_TARGETS=gfx1031;gfx906;gfx900;gfx803"
@@ -303,10 +318,18 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
         (out / "rocmlite").mkdir()
         for name in ("apply_patches.py", "patch_engine.py", "rll_patches.py", "logic_schema.py",
                      "gen_logic_suite.py", "check_target_support.py", "arch_caps.py",
-                     "edition_matrix.py", "inspect_sdk.py"):
+                     "edition_matrix.py", "inspect_sdk.py", "sdk_plan.py"):
             shutil.copy2(TOOLS / name, out / "rocmlite" / name)
-        for sub in ("data", "runtime"):
+        for sub in ("data", "runtime", "compat"):
             shutil.copytree(ROOT / sub, out / "rocmlite" / sub)
+        (out / "rocmlite" / "docs").mkdir(parents=True, exist_ok=True)
+        for doc in ("sdk.md", "rocmLite-10.4.md"):
+            shutil.copy2(ROOT / "docs" / doc, out / "rocmlite" / "docs" / doc)
+
+        # SDK prefix files, with the destination left as a token the runner substitutes.
+        import sdk_plan  # noqa: E402  (local import: only needed when building the bundle)
+        plan = sdk_plan.build_plan(["gfx1031"], "@PREFIX@")
+        sdk_plan.write_prefix_files(plan, out / "rocmlite" / "sdk")
 
         meta = {
             "edition": "RocmLite",
@@ -338,7 +361,9 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
             print("error: the bundle does not reproduce the staged tree", file=sys.stderr)
             return 1
         rebuilt = manifest(scratch) if False else None  # payload+patch tree only
-        check = _tree_hashes(scratch, exclude_prefix="rocmlite/")
+        # The runner also installs SDK pieces (env script, version stamp, fallback headers)
+        # that are not part of the payload+patch tree; compare only the code base itself.
+        check = _tree_hashes(scratch, exclude=SDK_EXTRAS)
         staged = _tree_hashes(b)
         if check != staged:
             missing = set(staged) - set(check)
@@ -362,10 +387,14 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
             shutil.rmtree(work, ignore_errors=True)
 
 
-def _tree_hashes(root: Path, exclude_prefix: str = "") -> Dict[str, str]:
+#: Files the bundle's runner adds on top of the payload+patch tree.
+SDK_EXTRAS = ("rocmlite/", "include/rocmlite/", ".info/", "rocmlite-env.sh")
+
+
+def _tree_hashes(root: Path, exclude: tuple = ()) -> Dict[str, str]:
     out = {}
     for rel in tree_files(root):
-        if exclude_prefix and rel.startswith(exclude_prefix):
+        if any(rel.startswith(prefix) for prefix in exclude):
             continue
         out[rel] = sha256(root / rel)
     return out

@@ -35,10 +35,15 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
+| `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
+| `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
+| `tools/sdk_plan.py` | The drop-in prefix: real `THEROCK_ENABLE_*` flags, target list, env, version stamp | `[repo-verified]` flags cross-checked against the tree; inert flags are flagged |
 | ROCR / clr "Phase 2" edits | **Not implemented** — deliberately; see `docs/spec-audit.md#phase-2` | `[not-implemented]` |
 
 `[repo-verified]` means the claim is checked by code in this repo that runs without ROCm
-(36 unit tests plus an end-to-end run against a real slice of the pinned commit).
+(102 offline tests plus an end-to-end run against a real slice of the pinned commit).
+`[compiled+tested]` means the code was built with a host compiler and its outputs checked
+against a reference — the only kind of claim here that involved an execution.
 `[needs-runtime]` means the code is written and reviewed but has never been through a
 compiler or a GPU in this environment, and no build log is claimed for it.
 
@@ -64,7 +69,10 @@ python3 tools/gen_logic_suite.py \
 # 5. Offline tests (no ROCm, no GPU, no compiler needed).
 ./tests/run_tests.sh
 
-# 6. Build the shippable bundle from a pristine copy at the pin.
+# 6. Compose the drop-in prefix (flags, targets, env, version stamp).
+python3 tools/sdk_plan.py --prefix /opt/rocmlite --write /tmp/plan
+
+# 7. Build the shippable bundle from a pristine copy at the pin.
 python3 tools/make_dist.py --slice /tmp/pristine
 ./dist/build_rocmlite.sh /opt/rocmlite          # copy -> patch -> verify -> new code base
 ```
@@ -114,6 +122,25 @@ master plan to its real home, but the three facts that decide the shape of this 
 component enables, scripted in `verify/build_lean_stack.sh` — not a hand-ordered build of
 six standalone clones, which is how you end up with a HIP runtime that disagrees with the
 compiler that produced the code objects.
+
+## Standing in for ROCm
+
+`docs/sdk.md` is the long version. The short one:
+
+* `tools/sdk_plan.py` composes the prefix — every `THEROCK_ENABLE_*` it emits exists in this
+  tree, and the two flags that are inert without a patch say which patch they need
+  (`THEROCK_ENABLE_ROCM_LITE_LEGACY` needs P5; `ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA` needs P4).
+  A target TheRock does not know (gfx803) is refused here instead of failing 200 lines into
+  cmake.
+* The prefix is stamped `10.4.0-rocmlite` in `.info/version`, ships
+  `rocmlite-env.sh` (the fallback gate, library paths, and the `HSA_OVERRIDE_GFX_VERSION`
+  decision left commented with its reason) and `include/rocmlite/*.hpp`.
+* What the card cannot do natively is routed, not dropped: MFMA/WMMA -> VALU tiling, fp8 ->
+  scaled fp16 (`numeric.hpp`), 2:4 sparsity -> expand + dense VALU GEMM (`sparse24.hpp`),
+  fast fp64 -> `df64` two-float, bf16 dot -> fp32 MAC. CK and `hipSPARSELt` themselves are
+  honestly marked unavailable.
+* The codecs and the WMMA tile algorithm are **compiled and executed** here (g++ 12, 788 + 8
+  checks against independent references). The device side is still gate 1.
 
 ## Ship it as a patch
 
@@ -203,6 +230,8 @@ docs/design.md       the change set, in dependency order, with the reasoning
 docs/gates.md        what each verification gate proves, and what it does not
 docs/coverage.md     every master-plan component -> where it actually lives here
 docs/rocmLite-10.4.md the 10.4.x edition: lineage, bytecode strategy, component x target coverage
+docs/sdk.md          how RocmLite stands in for ROCm: prefix contents, feature routes, limits
+compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim
 dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file
 tools/               patcher, patch definitions, logic generator, target reporter,

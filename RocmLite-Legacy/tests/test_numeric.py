@@ -1,0 +1,95 @@
+"""Compile and run the C++ fallback checks (the only executed code in this project).
+
+compat/rocmlite/{numeric,sparse24}.hpp are plain C++ and wmma.hpp has a host mode, so g++
+can verify the arithmetic and the tile algorithm against independent references. That makes
+these checks real evidence, unlike everything else in the repo, which is either structural or
+awaiting a GPU.
+
+Skipped when no host C++ compiler is present.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+COMPAT = ROOT / "compat"
+
+CASES = (
+    # (source, extra flags, what it verifies)
+    ("numeric_check.cpp", [], "fp8/bf16/double-float/2:4 codecs vs independent references"),
+    ("wmma_check.cpp", ["-DROCMLITE_WMMA_HOST_MODE"], "WMMA-over-VALU tile algorithm vs a reference GEMM"),
+)
+
+
+def compiler() -> str | None:
+    return shutil.which("g++") or shutil.which("c++")
+
+
+class FallbackCompileTests(unittest.TestCase):
+    def setUp(self):
+        if not compiler():
+            self.skipTest("no host C++ compiler (g++) available")
+
+    def _build_and_run(self, source: str, flags: list) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "check"
+            cmd = [compiler(), "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+                   f"-I{COMPAT}", *flags, str(HERE / source), "-o", str(binary)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, f"compile failed:\n{build.stderr}")
+            return subprocess.run([str(binary)], capture_output=True, text=True)
+
+    def test_all_checks_pass(self):
+        for source, flags, what in CASES:
+            with self.subTest(source=source):
+                run = self._build_and_run(source, flags)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn("PASSED", run.stdout)
+                self.assertIn("0 failures", run.stdout)
+                self.assertNotIn("FAIL ", run.stdout, what)
+
+    def test_checks_are_not_vacuous(self):
+        """A sanity floor: a suite that stops asserting should not quietly 'pass'."""
+        run = self._build_and_run("numeric_check.cpp", [])
+        count = int(run.stdout.strip().split(":")[1].split()[0])
+        self.assertGreaterEqual(count, 700, "numeric suite lost most of its checks")
+        run = self._build_and_run("wmma_check.cpp", ["-DROCMLITE_WMMA_HOST_MODE"])
+        count = int(run.stdout.strip().split(":")[1].split()[0])
+        self.assertGreaterEqual(count, 6, "wmma suite lost checks")
+
+    def test_headers_are_ascii(self):
+        """Cheap guard: a stray non-ASCII byte in a kernel header is a nasty surprise."""
+        for path in sorted(COMPAT.rglob("*.hpp")):
+            raw = path.read_bytes()
+            try:
+                raw.decode("ascii")
+            except UnicodeDecodeError as exc:
+                self.fail(f"{path.relative_to(ROOT)} is not ASCII: {exc}")
+
+    def test_headers_compile_standalone(self):
+        """Each header must be self-sufficient and include-guarded."""
+        for path in sorted(COMPAT.rglob("*.hpp")):
+            if path.name == "wmma.hpp":
+                flags = ["-DROCMLITE_WMMA_HOST_MODE"]
+            else:
+                flags = []
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / "one.cpp"
+                src.write_text(f'#include "{path.name}"\nint main() {{ return 0; }}\n')
+                build = subprocess.run(
+                    [compiler(), "-std=c++17", "-fsyntax-only", f"-I{COMPAT}",
+                     f"-I{path.parent}", *flags, str(src)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(build.returncode, 0,
+                                 f"{path.relative_to(ROOT)} does not compile alone:\n{build.stderr}")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -89,6 +89,18 @@ Last run of that sequence, at the pinned commit: all anchors PENDING (applicable
 APPLIED and idempotent on a second run; 64 logic documents generated (20 gfx1031, 20
 gfx906, 16 gfx900, 8 gfx803), 0 schema failures; the patched Python passes `py_compile`.
 
+## The fallback layer's arithmetic (the only executed gate)
+
+`compat/rocmlite/{numeric,sparse24}.hpp` and the host mode of `wmma.hpp` are plain C++, so
+`tests/test_numeric.py` compiles them with g++ and runs the checks against independent
+references: fp8 decoders for all 256 codepoints, encoder round-trip for every representable
+value, bf16 against IEEE round-to-nearest-even, `df64` against a double reference including a
+cancellation case fp32 cannot survive, and the 2:4 codec against the dense tensor it came from
+(plus rejection of tensors that are not 2:4). 788 + 8 checks, no failures.
+
+What it proves: the arithmetic semantics of the fallback layer. What it does not: that the
+device kernels select the intended instructions, or that anything is fast.
+
 ## The bundle gate
 
 `dist/build_rocmlite.sh <new-dir>` is a different kind of evidence: it proves the *artifact*,

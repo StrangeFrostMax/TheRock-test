@@ -235,6 +235,15 @@ README: the logic was being written one directory too shallow (`Logic/` instead 
   8 `r9nano`/`gfx803`), each carrying its own `ISA`, `WavefrontSize` and `CUCount`;
 * patches P1–P3 so the host actually finds and loads those libraries.
 
+**Written and CPU-verified** — `compat/rocmlite/`:
+`numeric.hpp` (fp8 e4m3/e5m2 codecs checked against an independent bit-field reference over
+all 256 codepoints, bf16 against IEEE rounding, `df64` against a double reference,
+per-tensor scaling), `sparse24.hpp` (2:4 compress/expand round-trip and a reference dot),
+`limits.hpp` (per-arch capability policy: native / emulated / unavailable), `wmma.hpp`
+(fragment/load/mma/store over VALU — algorithm verified on the CPU, device build unproven).
+788 + 8 checks, run by `tests/test_numeric.py` with g++. This is the only executed code in
+the project so far.
+
 **Designed, not written** (each needs its own numerics work; listed so the gap is explicit):
 
 * dedicated `v_dot2_f32_f16` tile for `gfx906` (and `gfx1031` once assembled);
