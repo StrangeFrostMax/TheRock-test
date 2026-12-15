@@ -74,10 +74,13 @@
 #ifndef ROCMLITE_ASSUME_DOT2_F16
 #define ROCMLITE_NATIVE_DOT2_F16 0
 #define ROCMLITE_NATIVE_DOT4_I8 0
+#define ROCMLITE_NATIVE_DOT8_I4 0
 #else
 #define ROCMLITE_NATIVE_DOT2_F16 1
 #define ROCMLITE_NATIVE_DOT4_I8 1
+#define ROCMLITE_NATIVE_DOT8_I4 1
 #endif
+#define ROCMLITE_NATIVE_MIXED_DOT_IU 0   // v_dot4_i32_iu8 needs dot8-insts: gfx11 and later
 #elif defined(ROCMLITE_ARCH_RDNA2)
 #define ROCMLITE_NATIVE_PACKED_F16 1
 // LLVM gates v_dot2_f32_f16 on FeatureDot10Insts, and FeatureISAVersion10_3_0 (gfx1030 and
@@ -86,6 +89,10 @@
 // gfx10.3 lacks - that distinction is real and preserved.
 #define ROCMLITE_NATIVE_DOT2_F16 1
 #define ROCMLITE_NATIVE_DOT4_I8 1    // v_dot4_u32_u8 (Dot7) and signed v_dot4_i32_i8 (Dot1)
+#define ROCMLITE_NATIVE_DOT8_I4 1    // v_dot8_u32_u4 / v_dot8_i32_i4: 8 unsigned/signed nibbles
+// No mixed-signedness dot on RDNA2: v_dot4_i32_iu8 is gated on Dot8 (gfx11+), so a 4-bit-weight
+// x 8-bit-activation inner loop has to widen the nibbles to int8 and use dot4.
+#define ROCMLITE_NATIVE_MIXED_DOT_IU 0
 #define ROCMLITE_NATIVE_FP8 0
 #define ROCMLITE_NATIVE_FP64_FAST 0  // Navi22 fp64 is a small fraction of fp32
 #elif defined(ROCMLITE_ARCH_RDNA3)

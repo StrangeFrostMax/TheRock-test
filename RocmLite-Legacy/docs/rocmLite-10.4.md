@@ -192,7 +192,9 @@ These are the differences that change code, in the order they bite.
 
 What this means for kernels we write:
 
-1. **`gfx1031`**: wave32, packed fp16, dot2 present. The shipped fp16 kernel calls
+1. **`gfx1031`**: wave32, packed fp16, dot2 present, int8 dot4 and int4 dot8 present (no
+   mixed-sign dot: `v_dot4_i32_iu8` is gfx11+). `docs/isa-dot-matrix.md` carries the verified
+   table and the claim-by-claim check. The shipped fp16 kernel calls
    `__builtin_amdgcn_fdot2` (two-FMA fallback when the builtin is unavailable) and the
    dispatcher selects it per device. Tensile's own dot2 allowlist stays **opt-in** because it
    changes generated assembly, which is a different claim from `arch_caps`'s.

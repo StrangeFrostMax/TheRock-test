@@ -40,7 +40,10 @@
 #include <hip/hip_bfloat16.h>
 #endif
 
+#include "dot_scalar.hpp"
+
 #include <cmath>
+#include <type_traits>
 
 namespace rocblaslt_nonwmma {
 
@@ -370,8 +373,11 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
     static_assert((BLOCK_K + 2) % 2 == 0, "padded K stride must stay 4-byte aligned");
     static_assert(BLOCK_M == TM * 16 && BLOCK_N == TN * 16, "16x16 thread grid must cover the tile");
 
-    __shared__ __half sA[BLOCK_M][BLOCK_K + 2];    // A[row][k]
-    __shared__ __half sBt[BLOCK_N][BLOCK_K + 2];   // B transposed: sBt[col][k] == B[k][col]
+    // __align__(16) is load-bearing, not decoration: __half is only guaranteed 2-byte aligned,
+    // so without it a 4-byte half2 load out of sA/sBt is an unaligned LDS access. The even padded
+    // stride keeps every row start aligned once the base is.
+    __shared__ __align__(16) __half sA[BLOCK_M][BLOCK_K + 2];    // A[row][k]
+    __shared__ __align__(16) __half sBt[BLOCK_N][BLOCK_K + 2];   // B transposed: sBt[col][k] == B[k][col]
 
     const int batch = blockIdx.z;
     const __half* Ab = A + batch * strideA;
@@ -465,5 +471,236 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
         }
     }
 }
+
+// ------------------------------------------------------------------ int8 / int4 dot primitives
+//
+// Verified against clang's builtin table (clang/include/clang/Basic/BuiltinsAMDGPU.td, which
+// carries the subtarget feature each builtin requires):
+//
+//   __builtin_amdgcn_sdot4  int(int, int, int, clamp)              requires dot1-insts
+//   __builtin_amdgcn_udot4  uint(uint, uint, uint, clamp)          requires dot7-insts
+//   __builtin_amdgcn_sdot8  int(int, int, int, clamp)              requires dot1-insts
+//   __builtin_amdgcn_udot8  uint(uint, uint, uint, clamp)          requires dot7-insts
+//   __builtin_amdgcn_sudot4 int(bool, int, bool, int, int, clamp)  requires dot8-insts  (gfx11+)
+//
+// LLVM's FeatureISAVersion10_3_0 -- shared by gfx1030 and gfx1031 -- enables Dot1 and Dot7 and
+// does not enable Dot8. So RDNA2 has v_dot4_i32_i8, v_dot4_u32_u8, v_dot8_i32_i4 and
+// v_dot8_u32_u4, and has *no* mixed-signedness dot. That last point is the real constraint on
+// 4-bit inference: there is no v_dot4_i32_iu8 on RDNA2, so weights in int4 must be sign-extended
+// to int8 before a dot4 of (int4 weights x int8 activations) can use the instruction at all.
+//
+// Element order inside the packed dword is the instruction's, not ours: element i of the dot is
+// the byte at bits [8i+7:8i] (and, for dot8, the nibble at bits [4i+3:4i]). Reading four
+// consecutive int8 from a little-endian byte array therefore gives the order the instruction
+// expects with no byte shuffling - which is why the kernels below stage bytes and load dwords.
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_amdgcn_sdot4)
+#define RLL_HAVE_AMDGPU_SDOT4 1
+#endif
+#if __has_builtin(__builtin_amdgcn_udot4)
+#define RLL_HAVE_AMDGPU_UDOT4 1
+#endif
+#if __has_builtin(__builtin_amdgcn_sdot8)
+#define RLL_HAVE_AMDGPU_SDOT8 1
+#endif
+#if __has_builtin(__builtin_amdgcn_udot8)
+#define RLL_HAVE_AMDGPU_UDOT8 1
+#endif
+#endif
+#ifndef RLL_HAVE_AMDGPU_SDOT4
+#define RLL_HAVE_AMDGPU_SDOT4 0
+#endif
+#ifndef RLL_HAVE_AMDGPU_UDOT4
+#define RLL_HAVE_AMDGPU_UDOT4 0
+#endif
+#ifndef RLL_HAVE_AMDGPU_SDOT8
+#define RLL_HAVE_AMDGPU_SDOT8 0
+#endif
+#ifndef RLL_HAVE_AMDGPU_UDOT8
+#define RLL_HAVE_AMDGPU_UDOT8 0
+#endif
+
+// The fallbacks live in dot_scalar.hpp, shared with the CPU model check so the two cannot
+// drift apart; what is left here is only the choice of instruction.
+__device__ __forceinline__ int rllSdot4(int a, int b, int acc)
+{
+#if RLL_HAVE_AMDGPU_SDOT4
+    return __builtin_amdgcn_sdot4(a, b, acc, false);
+#else
+    return rllScalarSdot4(a, b, acc);
+#endif
+}
+
+__device__ __forceinline__ unsigned rllUdot4(unsigned a, unsigned b, unsigned acc)
+{
+#if RLL_HAVE_AMDGPU_UDOT4
+    return __builtin_amdgcn_udot4(a, b, acc, false);
+#else
+    return rllScalarUdot4(a, b, acc);
+#endif
+}
+
+// INT4: eight nibbles per dword, sign- or zero-extended per instruction. For a four-element INT4
+// dot, pack the four nibbles into the low 16 bits and zero the upper 16 before calling dot8 --
+// the upper four products are then 0 * 0 and drop out, which is cheaper than widening to int8.
+__device__ __forceinline__ int rllSdot8(int a, int b, int acc)
+{
+#if RLL_HAVE_AMDGPU_SDOT8
+    return __builtin_amdgcn_sdot8(a, b, acc, false);
+#else
+    return rllScalarSdot8(a, b, acc);
+#endif
+}
+
+__device__ __forceinline__ unsigned rllUdot8(unsigned a, unsigned b, unsigned acc)
+{
+#if RLL_HAVE_AMDGPU_UDOT8
+    return __builtin_amdgcn_udot8(a, b, acc, false);
+#else
+    return rllScalarUdot8(a, b, acc);
+#endif
+}
+
+// ------------------------------------------------------------------ the int8 kernel
+//
+// Same tiling as the fp32 kernel (64x64 block, K-step 32, 16x16 thread grid, 4x4 per thread),
+// same transposed staging for B, and the same reason: a dot4 consumes four consecutive *K*
+// values, so the pair must be four values down a column of B, not four columns of a row.
+//
+// Contract checked by the dispatcher before this is launched: K % 4 == 0 (otherwise the last
+// partial group would need masking, which is not implemented), alpha == 1, beta == 0, and the
+// epilogue in {none, bias, relu, bias+relu}. Everything else is declined so the caller keeps a
+// clean not_implemented instead of receiving a number that is subtly wrong.
+template <typename T8, int BLOCK_M, int BLOCK_N, int BLOCK_K>
+__global__ __launch_bounds__(256) void gemmEpilogueKernelI8(const T8* __restrict__ A,
+                                                            const T8* __restrict__ B,
+                                                            int* __restrict__ D,
+                                                            const int* __restrict__ bias,
+                                                            int       M,
+                                                            int       N,
+                                                            int       K,
+                                                            int       lda,
+                                                            int       ldb,
+                                                            int       ldd,
+                                                            bool      transA,
+                                                            bool      transB,
+                                                            bool      relu,
+                                                            long long strideA,
+                                                            long long strideB,
+                                                            long long strideD)
+{
+    constexpr int  THREADS = 256;
+    constexpr int  TM      = 4;
+    constexpr int  TN      = 4;
+    constexpr bool SIGNED  = std::is_same<T8, signed char>::value;
+
+    static_assert(BLOCK_K % 4 == 0, "dot4 path needs a K step that is a multiple of 4");
+    // +4 keeps the row start 4-byte aligned for every k that is a multiple of 4, so the dword
+    // load out of LDS is always legal.
+    static_assert((BLOCK_K + 4) % 4 == 0, "padded K stride must keep dword alignment");
+    static_assert(BLOCK_M == TM * 16 && BLOCK_N == TN * 16, "16x16 thread grid must cover the tile");
+
+    // T8 is one byte, so the array default alignment is 1: __align__(16) is what makes the dword
+    // loads below legal rather than lucky.
+    __shared__ __align__(16) T8 sA[BLOCK_M][BLOCK_K + 4];    // A[row][k]
+    __shared__ __align__(16) T8 sBt[BLOCK_N][BLOCK_K + 4];   // B transposed: sBt[col][k] == B[k][col]
+
+    const int batch = blockIdx.z;
+    const T8* Ab    = A + batch * strideA;
+    const T8* Bb    = B + batch * strideB;
+    int*      Db    = D + batch * strideD;
+
+    const int tid = threadIdx.x;
+    const int tx  = tid % 16;
+    const int ty  = tid / 16;
+
+    const int rowBase = blockIdx.y * BLOCK_M;
+    const int colBase = blockIdx.x * BLOCK_N;
+
+    int acc[TM][TN];
+#pragma unroll
+    for(int m = 0; m < TM; ++m)
+#pragma unroll
+        for(int n = 0; n < TN; ++n)
+            acc[m][n] = 0;
+
+    for(int kTile = 0; kTile < K; kTile += BLOCK_K)
+    {
+        for(int idx = tid; idx < BLOCK_M * BLOCK_K; idx += THREADS)
+        {
+            const int r  = idx / BLOCK_K;
+            const int c  = idx % BLOCK_K;
+            const int gr = rowBase + r;
+            const int gc = kTile + c;
+            sA[r][c]     = (gr < M && gc < K)
+                               ? (transA ? Ab[gc * lda + gr] : Ab[gr * lda + gc])
+                               : static_cast<T8>(0);
+        }
+        for(int idx = tid; idx < BLOCK_K * BLOCK_N; idx += THREADS)
+        {
+            const int r  = idx / BLOCK_N;   // k within the tile
+            const int c  = idx % BLOCK_N;   // column within the tile
+            const int gr = kTile + r;
+            const int gc = colBase + c;
+            sBt[c][r]    = (gr < K && gc < N)
+                               ? (transB ? Bb[gc * ldb + gr] : Bb[gr * ldb + gc])
+                               : static_cast<T8>(0);
+        }
+
+        __syncthreads();
+
+        // k in groups of four, both operands packed along K; element k sits in bits 8*(k%4).
+#pragma unroll 2
+        for(int k = 0; k < BLOCK_K; k += 4)
+        {
+            int aW[TM];
+            int bW[TN];
+#pragma unroll
+            for(int m = 0; m < TM; ++m)
+                aW[m] = *reinterpret_cast<const int*>(&sA[ty * TM + m][k]);
+#pragma unroll
+            for(int n = 0; n < TN; ++n)
+                bW[n] = *reinterpret_cast<const int*>(&sBt[tx * TN + n][k]);
+
+#pragma unroll
+            for(int m = 0; m < TM; ++m)
+#pragma unroll
+                for(int n = 0; n < TN; ++n)
+                {
+                    if(SIGNED)
+                        acc[m][n] = rllSdot4(aW[m], bW[n], acc[m][n]);
+                    else
+                        acc[m][n] = static_cast<int>(rllUdot4(static_cast<unsigned>(aW[m]),
+                                                             static_cast<unsigned>(bW[n]),
+                                                             static_cast<unsigned>(acc[m][n])));
+                }
+        }
+
+        __syncthreads();
+    }
+
+#pragma unroll
+    for(int m = 0; m < TM; ++m)
+    {
+        const int gr = rowBase + ty * TM + m;
+        if(gr >= M)
+            continue;
+#pragma unroll
+        for(int n = 0; n < TN; ++n)
+        {
+            const int gc = colBase + tx * TN + n;
+            if(gc >= N)
+                continue;
+
+            int v = acc[m][n];
+            if(bias != nullptr)
+                v += bias[gc];
+            if(relu && v < 0)
+                v = 0;
+            Db[gr * ldd + gc] = v;
+        }
+    }
+}
+
 
 }  // namespace rocblaslt_nonwmma
