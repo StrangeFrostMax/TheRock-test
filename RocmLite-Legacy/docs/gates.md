@@ -72,7 +72,7 @@ is neither `gfx1031` nor `gfx803`, so it cannot produce a green tick on unrelate
 ## What is verified *in this repository*, instead
 
 Since gates 1-3 cannot run here, the things that can be verified are verified, by
-`tests/run_tests.sh` (213 tests, ~80 s, no ROCm; the ones that skip do so for a missing
+`tests/run_tests.sh` (214 tests, ~80 s, no ROCm; the ones that skip do so for a missing
 PyYAML or a missing host compiler):
 
 | Claim | Test |
@@ -122,10 +122,10 @@ runtime (`tests/hip_stub`, `-DRLL_HIP_EMULATE`) -- `threadIdx`/`blockIdx` as `th
 counting barrier for `__syncthreads()`, two flat 64 kB LDS buffers -- and drives one host thread per
 lane. 70 checks: forward, fp16, dgrad and wgrad against independent double references, both wave
 sizes, NCHW and NHWC, groups, depthwise, stride, bias+ReLU, a 100-channel layer with two column
-blocks, and a poison-the-LDS check that fails if a kernel touches a byte past `plan.shared` (or
-`plan.shared16`). Guards: four mutations applied to a copy of `compat/rocmlite/` must fail, and the
-schedule runs clean under ThreadSanitizer (with the barrier removed, ThreadSanitizer reports four
-races). It found the fp16 launch asking the driver for the fp32 LDS size, which is twice what the
+blocks, and a poison-the-LDS check: the buffer is filled with `1e30`, so a write past `plan.shared` (or
+`plan.shared16`) fails, and so does multiplying an operand the stage never wrote. Guards: five
+mutations applied to a copy of `compat/rocmlite/` must fail, and the schedule runs clean under
+ThreadSanitizer (with the barrier removed, ThreadSanitizer reports four races). It found the fp16 launch asking the driver for the fp32 LDS size, which is twice what the
 kernel touches.
 
 What it proves: the kernel bodies compute the right numbers, stay inside their LDS request, and hand
