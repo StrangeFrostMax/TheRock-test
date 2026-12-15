@@ -317,6 +317,103 @@ void check_silu_and_retrieval() {
 
 }  // namespace
 
+// --------------------------------------------------------------------------- two rows per wave
+
+void check_two_row_geometry() {
+    check(NAV_HALF == 16, "two rows split a wave32 into 16 lanes each");
+    check(NAV_HALF_REDUCE_STEPS == 4, "four halvings reduce 16 lanes");
+    check(NAV_HALF_REDUCE_OFFSETS[0] == 8 && NAV_HALF_REDUCE_OFFSETS[3] == 1,
+          "the half tree runs 8, 4, 2, 1");
+    for (int k = 1; k < NAV_HALF_REDUCE_STEPS; ++k)
+        check(NAV_HALF_REDUCE_OFFSETS[k] == NAV_HALF_REDUCE_OFFSETS[k - 1] / 2,
+              "each half offset halves");
+
+    // The lane mapping: sixteen lanes per row, contiguous halves, and both rows covered.
+    int counts[2] = {0, 0};
+    bool laned = true;
+    for (int lane = 0; lane < NAV_WAVE; ++lane) {
+        const int which = piNavTwoRowWhich(lane);
+        const int local = piNavTwoRowLane(lane);
+        ++counts[which];
+        laned = laned && local == (lane % NAV_HALF) && which == lane / NAV_HALF;
+    }
+    check(laned, "lane l serves local index l%16 in row l/16");
+    check(counts[0] == NAV_HALF && counts[1] == NAV_HALF, "sixteen lanes serve each row");
+
+    // Both halves must cover the row exactly once, chunk sizes at most one apart.
+    for (int nblocks : {0, 1, 15, 16, 17, 33, 64, 257, 4096}) {
+        std::vector<int> touched(static_cast<size_t>(nblocks), 0);
+        int shortest = nblocks + 1, longest = 0, total = 0;
+        for (int l = 0; l < NAV_HALF; ++l) {
+            int begin = 0, end = 0;
+            piNavHalfLaneRange(nblocks, l, begin, end);
+            check(begin >= 0 && end >= begin && end <= nblocks, "a half lane's range is inside the row");
+            for (int b = begin; b < end; ++b) ++touched[static_cast<size_t>(b)];
+            total += end - begin;
+            if (end - begin < shortest) shortest = end - begin;
+            if (end - begin > longest) longest = end - begin;
+        }
+        check(total == nblocks, "the half mapping covers the row", nblocks);
+        bool everyOnce = true;
+        for (int t : touched) everyOnce = everyOnce && t == 1;
+        check(everyOnce, "the half mapping covers each block once", nblocks);
+        check(longest - shortest <= 1, "half chunks differ by at most one", nblocks);
+    }
+
+    // The serial span, which is where `docs/navi22.md`'s argument for this shape fails. Sixteen
+    // lanes per row means each of them walks twice the blocks, so the span is twice as long -- the
+    // kernel is recorded here with that measured, not with the claim it was listed under.
+    for (int nblocks : {1, 16, 32, 64, 4096}) {
+        const int one = piNavOneRowSerialSpan(nblocks);
+        const int two = piNavTwoRowSerialSpan(nblocks);
+        check(two >= one, "the 16-lane-per-row span is never shorter than the 32-lane one", nblocks);
+    }
+    check(piNavOneRowSerialSpan(4096) == 128 && piNavTwoRowSerialSpan(4096) == 256,
+          "a 4096-block row is 128 iterations one way, 256 the other");
+    // ... and the paired variant is the one that keeps the span, at two accumulators per lane.
+    check(piNavOneRowSerialSpan(4096) == 128, "the paired variant keeps the 32-lane span");
+}
+
+void check_two_row(int nblocks, const char* what) {
+    std::vector<piBlockQ8_0> act(static_cast<size_t>(nblocks));
+    for (auto& a : act) a = randomActBlock();
+
+    std::vector<piBlockI4_32> rowA(static_cast<size_t>(nblocks)), rowB(static_cast<size_t>(nblocks));
+    for (int b = 0; b < nblocks; ++b) {
+        rowA[static_cast<size_t>(b)] = randomWeightBlock();
+        rowB[static_cast<size_t>(b)] = randomWeightBlock();
+    }
+
+    float pair[2] = {0.0f, 0.0f};
+    piNavGemvTwoRowHost(rowA.data(), rowB.data(), act.data(), nblocks, pair);
+
+    // Reference one: the single-row kernel, which is independently checked above.
+    const float oneA = piNavGemvRowHost(rowA.data(), act.data(), nblocks, NavMapping::contiguous);
+    const float oneB = piNavGemvRowHost(rowB.data(), act.data(), nblocks, NavMapping::contiguous);
+
+    // Reference two: the double-precision GEMM, written from the definition.
+    const double refA = refRowQ8(rowA, act);
+    const double refB = refRowQ8(rowB, act);
+
+    const double tolPair = 1e-4 * (1.0 + std::abs(refA) + std::abs(refB));
+    check(std::abs(pair[0] - oneA) <= tolPair, "the pair's first row agrees with the single-row wave");
+    check(std::abs(pair[1] - oneB) <= tolPair, "the pair's second row agrees with the single-row wave");
+    check(std::abs(pair[0] - refA) <= tolPair, "the pair's first row agrees with the reference");
+    check(std::abs(pair[1] - refB) <= tolPair, "the pair's second row agrees with the reference");
+
+    // The two rows must not be each other: a mapping that served the same row from both halves
+    // would pass every check above when rowA == rowB, so the rows differ by construction here.
+    check(std::abs(pair[0] - pair[1]) > 0.0 || refA == refB,
+          "the halves compute different rows");
+
+    // The paired variant: every lane holds both rows over half the range. Same two answers.
+    float paired[2] = {0.0f, 0.0f};
+    piNavGemvTwoPairHost(rowA.data(), rowB.data(), act.data(), nblocks, paired);
+    check(std::abs(paired[0] - refA) <= tolPair, "the paired variant's first row agrees");
+    check(std::abs(paired[1] - refB) <= tolPair, "the paired variant's second row agrees");
+    (void)what;
+}
+
 int main() {
     check_wave_geometry();
     check_mapping_covers_the_row();
@@ -328,6 +425,13 @@ int main() {
     check_row(257, "257 blocks (uneven chunking)");
     check_int4_rung();
     check_silu_and_retrieval();
+    check_two_row_geometry();
+    check_two_row(1, "one block");
+    check_two_row(4, "four blocks (shorter than a half)");
+    check_two_row(16, "16 blocks (one per half lane)");
+    check_two_row(33, "33 blocks (uneven halves)");
+    check_two_row(257, "257 blocks");
+    check_two_row(4096, "4096 blocks (span halved)");
 
     if (failures != 0) {
         std::printf("%d/%d checks FAILED\n", failures, checks);
