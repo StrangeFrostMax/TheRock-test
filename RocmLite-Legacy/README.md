@@ -33,6 +33,8 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM epilogue kernel (corrects 7 defects in the supplied draft) | `[needs-runtime]` needs `hipcc` + GPU |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
 | `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
+| `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
+| `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
 | ROCR / clr "Phase 2" edits | **Not implemented** — deliberately; see `docs/spec-audit.md#phase-2` | `[not-implemented]` |
 
 `[repo-verified]` means the claim is checked by code in this repo that runs without ROCm
@@ -85,6 +87,30 @@ Everything else in the master plan (ROCR atomics forcing, clr wavefront redefini
 allowlists) is either already true upstream, inapplicable, or unsafe — each with evidence
 in the audit.
 
+## "Isn't this missing the rest of ROCm?"
+
+No — the rest of ROCm is this repository. `docs/coverage.md` maps every component from the
+master plan to its real home, but the three facts that decide the shape of this project:
+
+1. **gfx1031 is Release-Ready for the core stack.** `SUPPORTED_GPUS.md:75` marks it
+   build-passing, sanity-tested and release-ready, so compiler, device libs, comgr, ROCR,
+   clr and HIP already build and run on Navi 22. Phase 2's runtime patches are unnecessary
+   for the primary target and unsafe for every other one.
+2. **Only six projects are excluded for gfx1031** (`cmake/therock_amdgpu_targets.cmake:138`):
+   hipBLASLt, hipSPARSELt, rocWMMA, hipTensor, composable_kernel, rocprofiler-compute. Five
+   are compute libraries; hipBLASLt is the one PyTorch routes matmuls through, and it is
+   the one this project reintroduces.
+3. **gfx803 is not a target here at all.** `grep -c gfx803` is 0 across the target table,
+   `SUPPORTED_GPUS.md` and `RELEASES.md`, and `therock_validate_amdgpu_targets()` rejects
+   unknown names with a `FATAL_ERROR`. Bringing gfx803 up is a bring-up project, not a
+   patch; the generator can emit its logic files, and that is all that can honestly be
+   claimed for it.
+
+"Lean" in this repo is `-DTHEROCK_ENABLE_ALL=OFF -DTHEROCK_RESET_FEATURES=ON` plus four
+component enables, scripted in `verify/build_lean_stack.sh` — not a hand-ordered build of
+six standalone clones, which is how you end up with a HIP runtime that disagrees with the
+compiler that produced the code objects.
+
 ## Honest limitations
 
 - No ROCm toolchain, no `hipcc`, no GPU in the authoring environment: nothing here has been
@@ -104,9 +130,10 @@ in the audit.
 docs/spec-audit.md   premise-by-premise audit of the supplied plan, with evidence
 docs/design.md       the change set, in dependency order, with the reasoning
 docs/gates.md        what each verification gate proves, and what it does not
+docs/coverage.md     every master-plan component -> where it actually lives here
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file
-tools/               patcher, patch definitions, logic generator
+tools/               patcher, patch definitions, logic generator, target reporter
 runtime/             non-WMMA kernel + host dispatch bridge
-verify/              gates 0-3
+verify/              gates 0-3, plus the lean-build driver
 tests/               offline unit tests (run without ROCm)
 ```

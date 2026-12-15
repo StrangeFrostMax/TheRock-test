@@ -9,13 +9,27 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
-
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
 
 import logic_schema as ls  # noqa: E402
-import gen_logic_suite as gen  # noqa: E402
+
+# PyYAML is TensileLite's own dependency (tensilelite/requirements.txt), so it is always
+# present where the generator runs. Where it is not, the tests that need it skip with a
+# message rather than failing the suite: a validator/schema test should not need a YAML
+# parser, and a red suite on a bare Python install teaches people to ignore the suite.
+try:
+    import yaml
+
+    import gen_logic_suite as gen  # noqa: E402
+
+    HAVE_YAML = True
+    YAML_SKIP = ""
+except ModuleNotFoundError:  # pragma: no cover - environment dependent
+    yaml = None  # type: ignore
+    gen = None  # type: ignore
+    HAVE_YAML = False
+    YAML_SKIP = "PyYAML not installed (pip install pyyaml) - TensileLite requires it"
 
 SCHEMA = ls.load_schema()
 
@@ -69,11 +83,13 @@ def synthetic_reference() -> dict:
     }
 
 
+@unittest.skipUnless(HAVE_YAML, YAML_SKIP)
 class ReferenceFixture(unittest.TestCase):
     def test_fixture_is_itself_valid(self) -> None:
         self.assertEqual(ls.validate(synthetic_reference()), [])
 
 
+@unittest.skipUnless(HAVE_YAML, YAML_SKIP)
 class Generator(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

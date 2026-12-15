@@ -60,7 +60,7 @@ is neither `gfx1031` nor `gfx803`, so it cannot produce a green tick on unrelate
 ## What is verified *in this repository*, instead
 
 Since gates 1-3 cannot run here, the things that can be verified are verified, by
-`tests/run_tests.sh` (36 tests, ~3 s, no ROCm):
+`tests/run_tests.sh` (49 tests, ~3 s, no ROCm; 10 of them skip if PyYAML is absent):
 
 | Claim | Test |
 | --- | --- |
@@ -72,6 +72,8 @@ Since gates 1-3 cannot run here, the things that can be verified are verified, b
 | Char data types (`"h"`) are rejected; numeric enums are required | `test_logic_suite.Validator.test_char_datatypes_rejected` |
 | Every generated solution is VALU-only (`MI: []`, `EnableMatrixInstruction: false`) | `test_logic_suite.Generator.test_all_solutions_are_valu` |
 | No MFMA/WMMA defaults leak from the seed file | `test_logic_suite.Generator.test_default_solution_carries_no_per_solution_decisions` |
+| The target/exclusion report matches the real target table | `test_target_support.ParseTable` |
+| The table parser survives `#` inside quoted strings and comments in blocks | `test_target_support.ParseSynthetic` |
 
 The manual anchor check, end to end (~5 s, 1.3 MB of download):
 

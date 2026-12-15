@@ -1,0 +1,4 @@
+# Only the logic generator needs this; it is the same dependency TensileLite already has
+# (rocm-libraries: projects/hipblaslt/tensilelite/requirements.txt), so a ROCm build
+# environment has it. The patch tools and their tests need nothing but the stdlib.
+PyYAML>=6.0
