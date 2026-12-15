@@ -27,6 +27,15 @@ DISPATCH = ROOT / "runtime" / "non_wmma_dispatch.cpp"
 DISPATCH_HPP = ROOT / "runtime" / "non_wmma_dispatch.hpp"
 COMPAT = ROOT / "compat" / "rocmlite"
 
+#: Calls that break a HIP graph capture, or that make one impossible to record. A launch path may
+#: not contain any of them: capture records stream-ordered work, so an allocation, a barrier or a
+#: blocking copy either fails the capture outright or silently serialises the graph.
+CAPTURE_HOSTILE = (
+    "hipMalloc", "hipFree", "hipHostMalloc", "hipHostFree", "hipMallocManaged",
+    "hipDeviceSynchronize", "hipStreamSynchronize", "hipEventSynchronize",
+    "hipStreamWaitEvent", "hipMemcpyAsync", "hipMemsetAsync", "hipGraph",
+)
+
 def strip_comments(text: str) -> str:
     """Prose may name a builtin that must not be called; only code counts."""
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
@@ -146,6 +155,45 @@ class Int8Tests(unittest.TestCase):
         for path in (KERNEL, ROOT / "runtime" / "dot_scalar.hpp"):
             self.assertNotIn("sudot4", strip_comments(path.read_text()),
                              "mixed IU dot needs dot8-insts (gfx11); none of our targets have it")
+
+
+class GraphContractTests(unittest.TestCase):
+    """Everything this project launches must be recordable into a HIP graph.
+
+    The contract a capture needs is narrow and checkable: no allocation, no synchronisation, no
+    stream creation, no blocking copy, and no dependence on a host pointer that could move. What
+    cannot be checked here is that a capture actually succeeded -- that needs a GPU -- so the doc
+    says so and the static checks keep the code honest until then.
+    """
+
+    def test_launch_path_has_no_capture_hostile_call(self):
+        for path in (DISPATCH, DISPATCH_HPP):
+            text = strip_comments(path.read_text())
+            for call in CAPTURE_HOSTILE:
+                self.assertNotIn(call, text, f"{path.name} uses {call}, which cannot be captured")
+
+    def test_kernels_do_no_dynamic_allocation(self):
+        for path in sorted((ROOT / "runtime").glob("*.hpp")):
+            text = strip_comments(path.read_text())
+            for call in ("malloc(", "new ", "hipMalloc", "free("):
+                self.assertNotIn(call, text, f"{path.name} allocates while launching")
+
+    def test_attention_is_pure_cpp_so_it_can_be_tested(self):
+        text = (COMPAT / "attention.hpp").read_text()
+        for include in ("hip/hip_runtime.h", "hip/hip_fp16.h", "rocwmma"):
+            self.assertNotIn(include, text,
+                             "attention.hpp must stay HIP-free so the host tests can run it")
+        self.assertIn("ROCMLITE_ATTENTION_HOST", text)
+
+    def test_attention_kernel_needs_no_barrier(self):
+        text = strip_comments((COMPAT / "attention.hpp").read_text())
+        self.assertNotIn("__syncthreads", text,
+                         "one thread per query row: a barrier would mean shared state crept in")
+        self.assertNotIn("__shared__", text)
+
+    def test_attention_kernel_declares_its_launch_bound(self):
+        text = (COMPAT / "attention.hpp").read_text()
+        self.assertIn("__launch_bounds__(64)", text)
 
 
 class DispatchTests(unittest.TestCase):
