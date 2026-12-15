@@ -4,7 +4,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 logic_root="${1:-}"
 fail=0
-for gate in gate0_environment.sh gate1_codeobjects.sh gate2_matmul_epilogue.sh; do
+for gate in gate0_environment.sh gate1_codeobjects.sh gate2_matmul_epilogue.sh gate2_conv.sh; do
   echo "=================================================================="
   echo "== $gate"
   echo "=================================================================="

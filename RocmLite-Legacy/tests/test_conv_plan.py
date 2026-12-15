@@ -136,8 +136,10 @@ class TheTwoTargets(unittest.TestCase):
     def test_the_double_buffer_cost_is_stated_with_its_budget(self) -> None:
         """The LDS line must carry the arithmetic, and the number must be conv.hpp's."""
         header = (ROOT / "compat" / "rocmlite" / "conv.hpp").read_text()
-        self.assertIn("#define RLL_CONV_LDS_BUDGET 32768", header,
+        self.assertIn("constexpr int RLL_CONV_LDS_BUDGET = RLL_CONV_LDS_PER_CU / 2", header,
                       "the budget the plan prints must be the one the picker enforces")
+        self.assertIn("constexpr int RLL_CONV_LDS_PER_CU = 65536", header,
+                      "64 kB per CU is the number the budget halves")
         self.assertIn("t.bk > 16", header,
                       "the chooser must give up the K step before the M tile")
         for gfx in ("gfx803", "gfx1031"):

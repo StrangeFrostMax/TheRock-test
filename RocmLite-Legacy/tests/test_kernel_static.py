@@ -26,6 +26,9 @@ KERNEL = ROOT / "runtime" / "non_wmma_fallback.hpp"
 DISPATCH = ROOT / "runtime" / "non_wmma_dispatch.cpp"
 DISPATCH_HPP = ROOT / "runtime" / "non_wmma_dispatch.hpp"
 COMPAT = ROOT / "compat" / "rocmlite"
+CONV_LAUNCH = ROOT / "runtime" / "conv_launch.cpp"
+CONV_LAUNCH_HPP = ROOT / "runtime" / "conv_launch.hpp"
+GATE2_CONV = ROOT / "verify" / "gate2_conv.cpp"
 
 #: Calls that break a HIP graph capture, or that make one impossible to record. A launch path may
 #: not contain any of them: capture records stream-ordered work, so an allocation, a barrier or a
@@ -263,8 +266,9 @@ class GraphContractTests(unittest.TestCase):
         self.assertIn("(lds, t, cur)", stripped, "and the current one multiplied")
         self.assertGreaterEqual(stripped.count("cur ^= 1"), 4,
                                 "every kernel that stages must alternate its buffers")
-        self.assertIn("rllConvPickTile(32, g, 2)", stripped,
-                      "a double-buffered kernel must size its tile for two buffers")
+        self.assertIn("rllConvPickTile(wave, plan->g, 2)", stripped,
+                      "the plan must size its tile for two buffers, and the kernels take it from "
+                      "there")
         # The old shape, a compile-time tile, is what the picker's budget was removed from.
         self.assertIsNone(re.search(r"float sA\[\d+\]\[\d+\]", stripped),
                           "a fixed tile array cannot follow the chosen tile")
@@ -290,6 +294,96 @@ class GraphContractTests(unittest.TestCase):
     def test_attention_kernel_declares_its_launch_bound(self):
         text = (COMPAT / "attention.hpp").read_text()
         self.assertIn("__launch_bounds__(64)", text)
+
+
+class ConvLaunchTests(unittest.TestCase):
+    """The convolution's launch path: the piece whose absence made the kernels a claim.
+
+    Three things can go wrong here and nothing else can catch them without a GPU: a kernel that is
+    never submitted, a grid and a tile that disagree, and a refusal that launches anyway.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = strip_comments(CONV_LAUNCH.read_text())
+        cls.hpp = strip_comments(CONV_LAUNCH_HPP.read_text())
+        cls.conv = strip_comments((COMPAT / "conv.hpp").read_text())
+
+    def test_every_kernel_is_submitted(self):
+        for kernel in ("rllConvKernel", "rllConvKernelF16", "rllConvDgradKernel",
+                       "rllConvWgradKernel"):
+            self.assertIn(f"RLL_CONV_LAUNCH({kernel},", self.cpp,
+                          f"{kernel} is defined but nothing launches it")
+
+    def test_the_plan_supplies_the_grid_the_block_and_the_lds(self):
+        """Every launch passes the plan's own numbers, so a tile and a grid cannot disagree."""
+        launches = re.findall(r"RLL_CONV_LAUNCH\(rllConv[A-Za-z0-9]+,.*?\);", self.cpp, flags=re.S)
+        self.assertEqual(len(launches), 4, "one launch per pass")
+        for launch in launches:
+            for field in ("plan.gridX, plan.gridY, plan.gridZ", "plan.block", "plan.shared",
+                          "plan.g, plan.t"):
+                self.assertIn(field, launch, f"launch does not use {field}")
+
+    def test_the_kernels_do_not_recompute_the_tile(self):
+        """The divergence bug: a kernel picking its own tile would ignore the launcher's plan.
+
+        One version did exactly this -- `rllConvPickTile(32, g, 2)` inside every kernel -- so a
+        wave64 launcher would have sized the grid for a 128-row tile while the kernel walked 64.
+        """
+        for kernel in ("rllConvKernel", "rllConvKernelF16", "rllConvDgradKernel",
+                       "rllConvWgradKernel"):
+            signature = re.search(rf"void {kernel}\(([^)]*)\)", self.conv)
+            self.assertIsNotNone(signature, f"{kernel} not found")
+            self.assertIn("ConvTile", signature.group(1),
+                          f"{kernel} must take the tile from the launcher")
+            self.assertIn("ConvGemmShape", signature.group(1))
+            body = extract_function(self.conv, f"void {kernel}(")
+            self.assertNotIn("rllConvPickTile", body,
+                             f"{kernel} recomputes the tile instead of using the plan")
+
+    def test_the_launch_path_declines_instead_of_guessing(self):
+        self.assertIn("rllConvPlanPass", self.cpp)
+        self.assertIn("plan->reject", (COMPAT / "conv.hpp").read_text())
+        # A null operand, a failed plan and a launch error are all a clean false, never a launch.
+        self.assertGreaterEqual(self.cpp.count("fetch_add"), 4,
+                                "every refusal path must be counted, or a silent decline is invisible")
+        self.assertIn("hipGetLastError() != hipSuccess", self.cpp,
+                      "the launch result must be read after the launch")
+
+    def test_the_launch_path_stays_recordable(self):
+        """No allocation, no synchronisation, no copy: the same contract as the GEMM path."""
+        for call in CAPTURE_HOSTILE:
+            self.assertNotIn(call, self.cpp, f"conv_launch.cpp uses {call} inside a launch")
+        self.assertIn("streamIsCapturing", self.cpp)
+        self.assertIn("hipGetLastError", self.cpp.split("streamIsCapturing")[1][:400],
+                      "a failed capture query must clear the sticky error")
+
+    def test_the_device_limit_is_queried_and_has_a_floor(self):
+        self.assertIn("hipDeviceAttributeMaxSharedMemoryPerBlock", self.cpp)
+        self.assertIn("RLL_CONV_LDS_BUDGET", self.cpp,
+                      "a failed LDS query must fall back to the budget, not to the maximum")
+
+    def test_the_wave_comes_from_the_device_not_a_constant(self):
+        self.assertIn("gcnArchName", self.cpp)
+        self.assertIn("rllConvWaveFromArch", self.cpp)
+        # The kernels must not hard-code a wave size either.
+        self.assertNotIn("rllConvPickTile(32", self.conv)
+
+    def test_a_gate_runner_actually_calls_it(self):
+        """A launch path with no caller is still a claim. Gate 2 is the caller."""
+        gate = GATE2_CONV.read_text()
+        for call in ("convForward(", "convForwardF16(", "convDgrad(", "convWgrad("):
+            self.assertIn(call, gate, f"gate 2 never calls {call}")
+        self.assertIn("reference_forward", gate,
+                      "the runner must compare against its own reference, not the host algorithm")
+        self.assertNotIn("rllConvForward(", gate,
+                         "comparing against the header's host algorithm would test one "
+                         "implementation against itself")
+        self.assertIn("SKIP (no HIP device)", gate)
+        runner = ROOT / "verify" / "gate2_conv.sh"
+        self.assertTrue(runner.is_file())
+        self.assertIn("gate2_conv.sh", (ROOT / "verify" / "run_all.sh").read_text(),
+                      "the new gate must be part of run_all.sh, or nobody runs it")
 
 
 class DispatchTests(unittest.TestCase):

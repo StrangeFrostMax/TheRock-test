@@ -33,6 +33,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM, packed fp16 (`v_dot2_f32_f16`) and int8 (`v_dot4_*`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
 | `runtime/dot_scalar.hpp` | The scalar integer dot primitives: exact semantics, shared by kernel and CPU model | `[host-verified]` compiled into `kernel_model_check` (28 checks), so fallback and model cannot drift |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
+| `runtime/conv_launch.{hpp,cpp}` | HIP entry point for the convolution: plan (grid, block, LDS, refusals) from `compat/rocmlite/conv.hpp`, then launch; no allocation, no sync, no copy | `[needs-runtime]` plan arithmetic host-tested (51 checks), launch path type-checked against a stub HIP API; gate 2 (`verify/gate2_conv.sh`) is the run that would prove it |
 | `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
@@ -198,9 +199,9 @@ Two real defects were found by actually running it, both fixed in this round:
   `gfx900` has packed fp16 only; `gfx803` has neither, plus offset-based flat scratch and no
   system-scope atomics. `tools/arch_caps.py` encodes that, marks what it does not assert
   (`gfx1031` dot2) as unverified, and refuses to call cross-family bytecode portable.
-- **What is still unwritten is named**: a `gfx906` dot2 tile, int8 GEMM, a HIP entry point for
-  the convolution (the device kernels exist and are host-modelled; nothing submits them yet), and
-  the gfx803 runtime bring-up.
+- **What is still unwritten is named**: a `gfx906` dot2 tile, int8 GEMM, and the gfx803 runtime
+  bring-up. The convolution's HIP entry point now exists (`runtime/conv_launch.cpp`) and is
+  host-tested at the plan level, but neither it nor the kernels have been through hipcc.
 
 ```bash
 python3 tools/edition_matrix.py                                   # coverage x target

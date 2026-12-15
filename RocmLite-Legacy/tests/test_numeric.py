@@ -29,6 +29,8 @@ CASES = (
      "every attention variant against a double-precision reference"),
     ("conv_check.cpp", ["-DROCMLITE_CONV_HOST"],
      "implicit-GEMM convolution (no MIOpen) against a direct double reference, with mutations"),
+    ("conv_plan_check.cpp", [],
+     "the launch plan: grid coverage, LDS request, refusals, and the wave table"),
 )
 
 
@@ -59,10 +61,31 @@ class FallbackCompileTests(unittest.TestCase):
         proves nothing about what the kernels do.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            cmd = [compiler(), "-std=c++17", "-fsyntax-only", f"-I{COMPAT}",
+            cmd = [compiler(), "-std=c++17", "-fsyntax-only", f"-I{HERE / 'hip_stub'}", f"-I{COMPAT}",
                    str(HERE / "device_syntax_check.cpp")]
             run = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_the_launch_path_type_checks(self):
+        """The convolution's HIP entry point, parsed against a stub API.
+
+        `runtime/conv_launch.cpp` cannot be built without hipcc, and it is the one file where a
+        mistake is a wrong argument: a grid sized for one tile and a kernel walking another, or a
+        parameter list that no longer matches the kernel's. `tests/hip_stub` provides just enough
+        HIP for the compiler to check both, with `RLL_CONV_LAUNCH` expanding to a plain call so the
+        argument list is type-checked against the real signature.
+
+        It proves the argument lists agree. It proves nothing about what the kernel computes, and
+        nothing at all about the launch succeeding.
+        """
+        for source in (ROOT / "runtime" / "conv_launch.cpp", ROOT / "verify" / "gate2_conv.cpp"):
+            with self.subTest(source=source.name):
+                cmd = [compiler(), "-std=c++17", "-fsyntax-only", "-Wall", "-Wextra",
+                       "-Werror", "-D__HIPCC__", "-DRLL_CONV_LAUNCH_HOST_CHECK",
+                       f"-I{HERE / 'hip_stub'}", f"-I{COMPAT}", f"-I{ROOT / 'runtime'}",
+                       str(source)]
+                run = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_all_checks_pass(self):
         for source, flags, what in CASES:

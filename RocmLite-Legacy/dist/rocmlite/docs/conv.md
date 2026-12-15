@@ -146,6 +146,39 @@ gfx803 there is no packed fp16 arithmetic at all, so the same halves are decoded
 two `v_mac_f32`. Same numbers, three times the instructions. `tools/arch_caps.py --conv --target`
 prints which of those three cases applies (`fp16 path`).
 
+## The launch path, and the bug it would have had
+
+Until now the kernels were written, host-modelled, syntax-checked — and launched by nothing. A kernel
+no path submits is not a feature. `runtime/conv_launch.{hpp,cpp}` is the missing path, and it is thin
+on purpose: every decision it could get wrong is a pure function in the header, tested on the host.
+
+| layer | where | what it decides | tested by |
+| --- | --- | --- | --- |
+| shape | `rllConvShape` | does the problem exist at all | every conv test |
+| tile | `rllConvPickTile(wave, g, 2)` | which tile fits the LDS budget | `test_tiles` |
+| plan | `rllConvPlanPass` | grid, block, shared bytes, refusals | `conv_plan_check.cpp` |
+| wave | `rllConvWaveFromArch` | wave64 or wave32, from the device's own name | `conv_plan_check.cpp` |
+| launch | `convForward` / `convF16` / `convDgrad` / `convWgrad` | queries the device, launches, counts | `gate2_conv` (needs a GPU) |
+
+The kernels now **take** the shape and the tile as arguments. That is not tidiness: the first version
+called `rllConvPickTile(32, g, 2)` inside every kernel, hard-coding wave32. A launcher that read
+`gfx803` and picked the wave64 tile would have sized the grid for 128-row blocks while each kernel
+walked 64-row tiles — wrong numbers, no error, unavailable to every host test. One plan, computed
+once, handed to both, and a static test that refuses a kernel which recomputes its own tile.
+
+The refusals are part of the contract. A null operand, a problem that does not make sense, a tile
+whose two buffers exceed the device's LDS, an unknown `gcnArchName`, or a launch that reports an
+error: all of them return `false` with nothing launched and nothing written, because a clean refusal
+beats a wrong number. The plan records *why* it refused (`plan->reject`), and every refusal is
+counted, so a silent decline cannot hide.
+
+Nothing in the path allocates, synchronises or copies — the same capture contract as the GEMM
+fallback, enforced by the same static test — so a launch is recordable into a HIP graph.
+
+**Not done:** it has never been compiled by hipcc or run on a device. Gate 0 compiles it, gate 2
+runs it. What exists today is the plan arithmetic proven on the host, the argument lists
+type-checked through a stub HIP API, and a gate runner that will call it.
+
 ## Verified on the host — 133 checks
 
 `tests/conv_check.cpp` compares against a **direct convolution in double**, written independently
@@ -162,6 +195,7 @@ sees it.
 | tiles | selection rules, the LDS budget for one **and** two buffers, and cross-tile agreement |
 | schedule | the double-buffered K loop transcribed on the host, at a reduction that is a multiple of `bk`, one that is not, and one shorter than a single K tile |
 | fp16 | exact against a double reference of the decoded operands, bounded against the originals, an odd reduction, and the filter conversion NCHW→NHWC |
+| plan | grid coverage in both directions, the shared-byte request, every refusal path, and the wave table per target |
 | inner loop | the register-blocked tile MAC and the fp16 pair MAC — the functions the kernel calls — each against a direct sum, with an odd K tile so the unpaired tail step runs |
 | mutations | transposed filter (with padding exchanged so the shape holds), clamped border, ignored dilation, rotated bias |
 
@@ -170,14 +204,20 @@ The commands, for anyone re-running them:
 ```bash
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat -DROCMLITE_CONV_HOST \
     tests/conv_check.cpp -o /tmp/conv_check && /tmp/conv_check
-g++ -std=c++17 -fsyntax-only -I compat tests/device_syntax_check.cpp   # the device half parses
-./tests/run_tests.sh                                                  # 186 tests, 11 skipped
+g++ -std=c++17 -fsyntax-only -I tests/hip_stub -I compat tests/device_syntax_check.cpp
+g++ -std=c++17 -fsyntax-only -D__HIPCC__ -DRLL_CONV_LAUNCH_HOST_CHECK \
+    -I tests/hip_stub -I compat -I runtime runtime/conv_launch.cpp     # launch path parses
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat tests/conv_plan_check.cpp -o /tmp/plan
+./tests/run_tests.sh                                                  # 196 tests, 11 skipped
+./verify/gate2_conv.sh                                                # needs hipcc + a device
 ```
 
 `device_syntax_check.cpp` exists because everything in the device block is preprocessed away on the
-host: it defines just enough HIP to *parse* the kernels, so a typo there fails here instead of on
-the first real build. It found one immediately (a `float*` initialised from the fp16 staging
-buffer).
+host: with `tests/hip_stub` on the include path it parses the kernels, so a typo there fails here
+instead of on the first real build. It found one immediately (a `float*` initialised from the fp16
+staging buffer). The same stub type-checks the launch path, with the launch macro expanding to a
+plain call: an argument list that no longer matches a kernel's signature is a compile error, which
+is the one defect in that file a GPU would otherwise have to find.
 
 The **adjoint identity** is the strongest check here: `<dy, conv(x,w)>` must equal
 `<dgrad(dy,w), x>` and `<wgrad(x,dy), w>` for arbitrary `x` and `dy`. It is exact to rounding, needs
@@ -222,6 +262,11 @@ define gfx8.1. The claim that gfx803 has no dot instructions rests on LLVM's fea
   is why the N tile is trimmed and the M tile grows. Whether 128x64x16 on gfx803 beats 64x64x32 is
   a question for a stopwatch, and per the standing rule nothing is tuned before it is measured.
   The double-buffer table above is the picker's output, not a benchmark.
+- **The launch path has never been compiled by hipcc.** `runtime/conv_launch.cpp` is
+  type-checked against a stub HIP API and its plan arithmetic is tested, but gate 0 is what proves
+  it builds against the real headers and gate 2 is what proves a launch produces the right numbers.
+  Until then the honest description is "the path exists and its decisions are tested", not "the
+  convolution runs".
 - **The fp16 *device* path emits no dot instruction from `conv.hpp`.** The header cannot include
   `hip_fp16`, so it computes the instruction's arithmetic and the runtime's `rllFdot2` is what emits
   `v_dot2_f32_f16`. Until gate 1, "one instruction per pair on gfx1031" is a statement about the
