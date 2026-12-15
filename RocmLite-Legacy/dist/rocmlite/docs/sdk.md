@@ -131,6 +131,57 @@ which is the truth: ROCm 10.4.0 sources, with a marked delta.
 
 ---
 
+## 4a. The two cards we own, and what each one actually gets
+
+`python3 tools/sdk_plan.py --targets gfx1031,gfx803 --write /opt/rocmlite` does not produce one
+plan with two names in it. It produces two, because the cards are not in the same position:
+
+| | RX 6700 XT — `gfx1031` | RX 580 — `gfx803` |
+| --- | --- | --- |
+| architecture | RDNA2 (Navi 22) | GCN4 (Polaris) |
+| in TheRock's target table | yes | **no** — `NO-TARGET` for every project in ROCm 10.4 |
+| what the install contains | the stack: MIOpen, rocBLAS, rocFFT, rocRAND, rocSPARSE, rocSOLVER, hipBLASLt with generated logic, plus the fallback layer | `librocmlite.so` and the `rocmlite/` headers. No MIOpen, no hipBLASLt, no Tensile logic |
+| how it is built | cmake flags (`THEROCK_AMDGPU_TARGETS=gfx1031`) | `build-fallback-gfx803.sh`: one `hipcc -shared` over two translation units |
+| wavefront | 32 lanes | 64 lanes |
+| fp16 factors | `v_dot2_f32_f16` | unpacked `v_fma_f32` — 1× fp32 math, not 2× |
+| int8 products | `v_dot4_i32_i8` | scalar/SDWA `sdot` — same function, four multiplies per instruction instead of one |
+| LDS allocation unit | 1024 B | 512 B |
+| flat scratch | absolute | offset-based |
+| PCIe atomics | yes | no |
+| gate 0 (environment) | runnable | runnable |
+| gate 1 (generated logic) | runnable — 64 logic documents | **not applicable**: no TheRock build, so no generated logic exists to audit |
+| gate 2 (matmul epilogue, convolution) | runnable | runnable |
+| gate 3 (PyTorch vs hipBLASLt) | runnable | **not applicable**: needs a PyTorch build for this target |
+
+The plan carries that table as data — `stack.therock` / `stack.standalone`, a per-target
+`fallback_builds` recipe with the arch flag and the routes the kernels will take, and a gate list
+whose entries are either `runnable` or a refusal *with its reason*. `tests/test_sdk.py` asserts each
+of those, including that no flag in the recipe is one nothing reads (`-DRLL_WAVE=64` was: the wave
+size is queried per device, so a define would be a second source of truth).
+
+Two of these differences change what the *code* does, and both are already handled:
+
+* **wave64** makes the M tile two rows per lane instead of one, which is why `rllConvPickTile` takes
+  the wave size and the plan hands the same tile to the kernel.
+* **no `v_dot2` and no `v_dot4`** mean the fp16 pair-sum and the int8 dot fall back to scalar
+  instructions. The kernels compute the same function either way — `archHasDot2`/`archHasDot4` decide
+  *which* kernel, and the answer is read from `gcnArchName` at run time rather than baked in at
+  compile time, so one library serves both cards.
+
+**The 580's arithmetic is the arithmetic the host tests run.** `runtime/dot_scalar.hpp` holds the
+scalar `sdot4`/`udot4`/dot2 fallbacks, and `runtime/non_wmma_fallback.hpp` includes it behind
+`__has_builtin(...)` guards, so on gfx803 the guarded branch is false and the scalar one is what
+executes. The same header is included by `tests/kernel_model_check.cpp`, which calls the shipped
+`rllScalarSdot4`/`rllScalarSdot8` directly against an independent reference with mutation checks —
+because on the host the builtin branch is false too. So the path Polaris takes is the path that is
+tested, not the one that is assumed; a static test pins the include and the guards in place.
+
+Nothing in this table was produced by building anything. There is no hipcc here: the flags, the
+routes and the gate matrix are composed from the capability model and the build graph, and gate 0 on
+each machine is what proves the first, gate 2 what proves the numbers.
+
+---
+
 ## 5. Where the honesty sits
 
 * No prefix has been produced in this repository's environment: there is no hipcc, no cmake
@@ -141,5 +192,6 @@ which is the truth: ROCm 10.4.0 sources, with a marked delta.
 * `wmma.hpp` is source-shaped, not ABI-compatible with rocWMMA; code includes it instead of
   the real header.
 * The optimisation phase — packed intrinsics in `mma_sync`, a `v_dot2` tile for gfx906, a
-  `v_mad_u32_u24` int8 kernel, and a VALU implicit-GEMM convolution — is deliberately not in
-  this round. The numbers to beat do not exist yet.
+  `v_mad_u32_u24` int8 kernel — is deliberately not in this round. The numbers to beat do not
+  exist yet. (The int8 kernel and the implicit-GEMM convolution themselves *are* written; what is
+  not written is a *tuned* version of either, which is a different claim.)

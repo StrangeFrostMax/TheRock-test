@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -147,8 +148,28 @@ class DistBundleTests(unittest.TestCase):
         self.assertNotIn("@PREFIX@", sdk_text, "the manifest kept a build-time token")
         sdk = json.loads(sdk_text)
         self.assertEqual(sdk["edition"], "RocmLite")
-        self.assertEqual(sdk["targets"], ["gfx1031"])
         self.assertEqual(sdk["prefix"], str(self.dest))
+        # The bundle is built for the two cards we own, and says which one gets what.
+        self.assertEqual(sdk["targets"], ["gfx1031", "gfx803"])
+        self.assertEqual(sdk["stack"]["therock"], ["gfx1031"])
+        self.assertEqual(sorted(sdk["stack"]["standalone"]), ["gfx803"])
+
+    def test_both_cards_get_a_build_script_and_no_token_leaks_into_it(self):
+        """A script the user runs must not carry the installer's placeholder.
+
+        The env file and the manifest are rewritten by `build_rocmlite.sh`; the fallback build
+        scripts are copied verbatim, so a `@PREFIX@` in one of them would be a script that tries to
+        install into a directory literally named that.
+        """
+        for target in ("gfx1031", "gfx803"):
+            script = self.dest / "rocmlite" / "sdk" / f"build-fallback-{target}.sh"
+            self.assertTrue(script.is_file(), f"{target} has no build script in the bundle")
+            text = script.read_text()
+            self.assertNotIn("@PREFIX@", text, f"{target}'s script kept the build-time token")
+            self.assertIn(f"--offload-arch={target}", text)
+            if shutil.which("bash"):
+                self.assertEqual(subprocess.run(["bash", "-n", str(script)],
+                                                capture_output=True, text=True).returncode, 0)
 
     def test_refuses_to_overwrite_an_existing_build(self):
         again = subprocess.run(

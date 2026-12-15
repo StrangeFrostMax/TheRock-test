@@ -3,8 +3,110 @@
   "rocm_version": "10.4.0",
   "prefix": "@PREFIX@",
   "targets": [
-    "gfx1031"
+    "gfx1031",
+    "gfx803"
   ],
+  "stack": {
+    "therock": [
+      "gfx1031"
+    ],
+    "standalone": {
+      "gfx803": "gfx803: absent from cmake/therock_amdgpu_targets.cmake (NO-TARGET in ROCm 10.4), so the stack cannot be built for it; it gets the standalone VALU fallback library"
+    },
+    "kind": "mixed"
+  },
+  "fallback_builds": {
+    "gfx1031": {
+      "target": "gfx1031",
+      "kind": "therock",
+      "architecture": "RDNA2",
+      "arch_flag": "--offload-arch=gfx1031",
+      "defines": [
+        "-D__HIP_PLATFORM_AMD__"
+      ],
+      "inert_defines_avoided": {
+        "-DROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=1": "that macro is the gate inside the hipBLASLt build (see runtime/non_wmma_dispatch.cpp's header comment); this library is compiled on its own, so nothing reads it",
+        "-DRLL_TARGET_GFX1031=1": "capability is decided at runtime from gcnArchName, so one binary serves either card; a compile-time target define would be a second source of truth that can disagree with it",
+        "-DRLL_WAVE=32": "the wave size is queried per device (arch_caps / rllConvWaveFromArch) for the same reason; a define would go stale on a multi-GPU host"
+      },
+      "command": [
+        "hipcc",
+        "-O3",
+        "-std=c++17",
+        "-shared",
+        "-fPIC",
+        "--offload-arch=gfx1031",
+        "-D__HIP_PLATFORM_AMD__",
+        "-I\"$SRC/compat\"",
+        "-I\"$SRC/runtime\"",
+        "\"$SRC/runtime/non_wmma_dispatch.cpp\"",
+        "\"$SRC/runtime/conv_launch.cpp\"",
+        "-o",
+        "\"$PREFIX/lib/librocmlite.so\""
+      ],
+      "routes": {
+        "fp16 factors": "v_dot2_f32_f16",
+        "int8 products": "v_dot4_i32_i8",
+        "wavefront": "32 lanes",
+        "lds allocation granularity": "1024 B",
+        "flat scratch": "absolute-based",
+        "pcie atomics": "yes"
+      },
+      "gates": {
+        "gate0_environment": "runnable",
+        "gate1_codeobjects": "runnable",
+        "gate2_matmul_epilogue": "runnable",
+        "gate2_conv": "runnable",
+        "gate3_torch": "runnable"
+      },
+      "verified": "not built here: this repository has no hipcc and no GPU. Gate 0 on the target machine is what proves the flags; gate 2 what proves the numbers."
+    },
+    "gfx803": {
+      "target": "gfx803",
+      "kind": "standalone",
+      "architecture": "GCN4",
+      "arch_flag": "--offload-arch=gfx803",
+      "defines": [
+        "-D__HIP_PLATFORM_AMD__"
+      ],
+      "inert_defines_avoided": {
+        "-DROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=1": "that macro is the gate inside the hipBLASLt build (see runtime/non_wmma_dispatch.cpp's header comment); this library is compiled on its own, so nothing reads it",
+        "-DRLL_TARGET_GFX803=1": "capability is decided at runtime from gcnArchName, so one binary serves either card; a compile-time target define would be a second source of truth that can disagree with it",
+        "-DRLL_WAVE=64": "the wave size is queried per device (arch_caps / rllConvWaveFromArch) for the same reason; a define would go stale on a multi-GPU host"
+      },
+      "command": [
+        "hipcc",
+        "-O3",
+        "-std=c++17",
+        "-shared",
+        "-fPIC",
+        "--offload-arch=gfx803",
+        "-D__HIP_PLATFORM_AMD__",
+        "-I\"$SRC/compat\"",
+        "-I\"$SRC/runtime\"",
+        "\"$SRC/runtime/non_wmma_dispatch.cpp\"",
+        "\"$SRC/runtime/conv_launch.cpp\"",
+        "-o",
+        "\"$PREFIX/lib/librocmlite.so\""
+      ],
+      "routes": {
+        "fp16 factors": "unpacked fp32 fma",
+        "int8 products": "scalar/SDWA sdot",
+        "wavefront": "64 lanes",
+        "lds allocation granularity": "512 B",
+        "flat scratch": "offset-based",
+        "pcie atomics": "no"
+      },
+      "gates": {
+        "gate0_environment": "runnable",
+        "gate1_codeobjects": "not applicable: no TheRock build, so no generated logic to audit",
+        "gate2_matmul_epilogue": "runnable",
+        "gate2_conv": "runnable",
+        "gate3_torch": "not applicable: needs a PyTorch build for this target"
+      },
+      "verified": "not built here: this repository has no hipcc and no GPU. Gate 0 on the target machine is what proves the flags; gate 2 what proves the numbers."
+    }
+  },
   "cmake_args": [
     "-DTHEROCK_ENABLE_ALL=OFF",
     "-DTHEROCK_RESET_FEATURES=ON",
@@ -104,28 +206,36 @@
   },
   "feature_routes": {
     "mfma": {
-      "gfx1031": "emulated"
+      "gfx1031": "emulated",
+      "gfx803": "emulated"
     },
     "wmma": {
-      "gfx1031": "emulated"
+      "gfx1031": "emulated",
+      "gfx803": "emulated"
     },
     "packed_f16": {
-      "gfx1031": "native"
+      "gfx1031": "native",
+      "gfx803": "emulated"
     },
     "dot2_f16": {
-      "gfx1031": "native"
+      "gfx1031": "native",
+      "gfx803": "emulated"
     },
     "dot4_i8": {
-      "gfx1031": "native"
+      "gfx1031": "native",
+      "gfx803": "emulated"
     },
     "fp8": {
-      "gfx1031": "emulated"
+      "gfx1031": "emulated",
+      "gfx803": "emulated"
     },
     "sparse24": {
-      "gfx1031": "emulated"
+      "gfx1031": "emulated",
+      "gfx803": "emulated"
     },
     "fp64_fast": {
-      "gfx1031": "emulated"
+      "gfx1031": "emulated",
+      "gfx803": "emulated"
     }
   },
   "install_layout": [

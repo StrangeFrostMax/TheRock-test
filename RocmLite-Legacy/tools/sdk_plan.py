@@ -105,24 +105,121 @@ ENV_OPTIONAL = {
 }
 
 
+#: The translation units that *are* RocmLite on a card TheRock will not build for. This library is
+#: the whole of the 580's story: no MIOpen, no hipBLASLt, no Tensile logic -- the VALU kernels and
+#: the convolution behind one small interface.
+FALLBACK_SOURCES = ("runtime/non_wmma_dispatch.cpp", "runtime/conv_launch.cpp")
+
+#: Gates and whether they can run for a given kind of install. Recorded per target rather than
+#: written in prose, because "the 580 is supported" has to mean something specific.
+GATES = ("gate0_environment", "gate1_codeobjects", "gate2_matmul_epilogue", "gate2_conv",
+         "gate3_torch")
+
+
+def fallback_recipe(target: str, prefix: str, kind: str) -> Dict[str, object]:
+    """How to build the VALU fallback library for *target*, and what it can run when it exists.
+
+    `kind` is "therock" (the card also gets a full stack) or "standalone" (this library is all it
+    gets). The recipe is a plan: nothing here has been compiled in this repository.
+    """
+    caps = arch_caps.CAPS[target]
+    wave = int(caps.wave)
+    # Only one define is load-bearing. The other three that a first draft carries are inert here,
+    # and this repository's rule is that an inert flag is recorded, not shipped:
+    defines = ["-D__HIP_PLATFORM_AMD__"]
+    inert = {
+        "-DROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=1": (
+            "that macro is the gate inside the hipBLASLt build (see runtime/non_wmma_dispatch.cpp's "
+            "header comment); this library is compiled on its own, so nothing reads it"
+        ),
+        f"-DRLL_TARGET_{target.upper()}=1": (
+            "capability is decided at runtime from gcnArchName, so one binary serves either card; a "
+            "compile-time target define would be a second source of truth that can disagree with it"
+        ),
+        f"-DRLL_WAVE={wave}": (
+            "the wave size is queried per device (arch_caps / rllConvWaveFromArch) for the same "
+            "reason; a define would go stale on a multi-GPU host"
+        ),
+    }
+    # Built from source, not from an installed prefix: the fallback headers and the two runtime
+    # translation units *are* the library. "$SRC" is the bundle's rocmlite/ directory.
+    command = (
+        ["hipcc", "-O3", "-std=c++17", "-shared", "-fPIC", f"--offload-arch={target}"]
+        + defines
+        + ['-I"$SRC/compat"', '-I"$SRC/runtime"']
+        + [f'"$SRC/{src}"' for src in FALLBACK_SOURCES]
+        + ["-o", '"$PREFIX/lib/librocmlite.so"']
+    )
+
+    # What the kernels will do on this part, from the capability model rather than from hope.
+    routes = {
+        "fp16 factors": "v_dot2_f32_f16" if caps.dot2_f16 == "yes"
+                        else ("packed fp16 v_pk_fma" if caps.packed_f16 else "unpacked fp32 fma"),
+        "int8 products": "v_dot4_i32_i8" if caps.dot4_i8 else "scalar/SDWA sdot",
+        "wavefront": f"{wave} lanes",
+        "lds allocation granularity": f"{caps.lds_alloc_granularity} B",
+        "flat scratch": f"{caps.flat_scratch}-based",
+        "pcie atomics": caps.pcie_atomics,
+    }
+
+    gates = {}
+    for gate in GATES:
+        if gate in ("gate0_environment", "gate2_conv", "gate2_matmul_epilogue"):
+            gates[gate] = "runnable"
+        elif gate == "gate1_codeobjects":
+            gates[gate] = ("runnable" if kind == "therock"
+                           else "not applicable: no TheRock build, so no generated logic to audit")
+        else:  # gate3_torch
+            gates[gate] = ("runnable" if kind == "therock"
+                           else "not applicable: needs a PyTorch build for this target")
+
+    return {
+        "target": target,
+        "kind": kind,
+        "architecture": caps.family,
+        "arch_flag": f"--offload-arch={target}",
+        "defines": defines,
+        "inert_defines_avoided": inert,
+        "command": command,
+        "routes": routes,
+        "gates": gates,
+        "verified": ("not built here: this repository has no hipcc and no GPU. Gate 0 on the "
+                     "target machine is what proves the flags; gate 2 what proves the numbers."),
+    }
+
+
 def build_plan(targets: List[str], prefix: str) -> Dict[str, object]:
     table = cts.parse_targets(REPO / "cmake/therock_amdgpu_targets.cmake")
 
-    errors = []
+    # A modelled target that TheRock cannot build is a *bring-up*, not an error: the 580 gets the
+    # VALU fallback library and nothing else, and refusing the target outright left it with no plan
+    # at all. An unmodelled target is still an error, because then nothing is known about it.
+    errors: List[str] = []
+    stack_targets: List[str] = []
+    standalone: Dict[str, str] = {}
     for t in targets:
         if t not in arch_caps.CAPS:
             errors.append(f"{t}: not a modelled target (see arch_caps.py --list)")
         elif t not in table:
-            errors.append(
-                f"{t}: not in cmake/therock_amdgpu_targets.cmake - TheRock rejects unknown "
-                "targets with a FATAL_ERROR, so this is a bring-up, not a build flag"
+            standalone[t] = (
+                f"{t}: absent from cmake/therock_amdgpu_targets.cmake (NO-TARGET in ROCm 10.4), so "
+                "the stack cannot be built for it; it gets the standalone VALU fallback library"
             )
+        else:
+            stack_targets.append(t)
 
     cmake = list(BASE_FLAGS) + [f"-DTHEROCK_ENABLE_{f}=ON" for f in FEATURES]
     cmake += ["-DTHEROCK_ENABLE_ROCM_LITE_LEGACY=ON"]
-    cmake += [f"-DTHEROCK_AMDGPU_TARGETS={';'.join(targets)}"]
+    if stack_targets:
+        cmake += [f"-DTHEROCK_AMDGPU_TARGETS={';'.join(stack_targets)}"]
     cmake += ["-DCMAKE_INSTALL_PREFIX=" + prefix]
     cmake += ["-DhipBLASLt_CMAKE_ARGS=-DROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=ON"]
+
+    fallback_builds = {
+        t: fallback_recipe(t, prefix, "therock" if t in stack_targets else "standalone")
+        for t in targets
+        if t in arch_caps.CAPS
+    }
 
     excluded_per_target = {}
     for t in targets:
@@ -138,6 +235,13 @@ def build_plan(targets: List[str], prefix: str) -> Dict[str, object]:
         "rocm_version": _rocm_version(),
         "prefix": prefix,
         "targets": targets,
+        "stack": {
+            "therock": stack_targets,
+            "standalone": standalone,
+            "kind": ("mixed" if stack_targets and standalone
+                     else ("therock" if stack_targets else "standalone")),
+        },
+        "fallback_builds": fallback_builds,
         "cmake_args": cmake,
         "components": {
             "enabled": {k: v for k, v in FEATURES.items()},
@@ -209,6 +313,13 @@ def write_prefix_files(plan: Dict[str, object], out: Path) -> List[Path]:
         note = spec["why"]
         assignment = "export " + name + '="' + value + '"'
         lines.append(f"{assignment:<60} # {note}")
+    if plan.get("stack", {}).get("kind") == "standalone":
+        lines.append("")
+        lines.append("# This prefix has no hipBLASLt and no MIOpen: the stack is not built for this "
+                     "card.")
+        lines.append("# ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA above is therefore inert here; what makes "
+                     "the")
+        lines.append("# fallback usable is librocmlite.so and the headers under include/rocmlite.")
     lines.append("")
     lines.append("# Not set on purpose — see docs/sdk.md before enabling any of these:")
     for name, spec in plan["env_optional"].items():
@@ -227,7 +338,62 @@ def write_prefix_files(plan: Dict[str, object], out: Path) -> List[Path]:
     sdk.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     written.append(sdk)
 
+    for target, recipe in plan.get("fallback_builds", {}).items():
+        written.append(_write_fallback_script(recipe, prefix, out))
+
     return written
+
+
+def _write_fallback_script(recipe: Dict[str, object], prefix: str, out: Path) -> Path:
+    """One shell script per target: the fallback library's build command, and what it will do there.
+
+    It is a script rather than a paragraph because the difference between the two cards is a set of
+    flags, and a flag in prose is a flag that gets copied wrong.
+    """
+    target = str(recipe["target"])
+    kind = str(recipe["kind"])
+    path = out / f"build-fallback-{target}.sh"
+    # A token prefix is a placeholder for the installer; a token inside a script a user runs is a
+    # bug. When the plan carries one, the script locates the prefix relative to itself instead.
+    default_prefix = '"$(cd "$HERE/../.." && pwd)"' if "@" in prefix else f'"{prefix}"'
+    lines = [
+        "#!/usr/bin/env bash",
+        f"# RocmLite VALU fallback library for {target} ({recipe['architecture']}), "
+        f"install kind: {kind}.",
+        "#",
+        "# Generated by tools/sdk_plan.py. NOT a build that has been run: this repository has no",
+        "# hipcc and no GPU. Gate 0 on the target machine is what proves it compiles; gate 2 what",
+        "# proves the numbers. Nothing here is a performance claim.",
+        "set -euo pipefail",
+        "",
+        'HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+        'PREFIX="${ROCMLITE_PREFIX:-' + default_prefix + '}"',
+        'SRC="${ROCMLITE_SRC:-}"',
+        'if [ -z "$SRC" ] && [ -d "$PREFIX/rocmlite/compat" ]; then SRC="$PREFIX/rocmlite"; fi',
+        'if [ -z "$SRC" ]; then',
+        "  echo \"set ROCMLITE_SRC to the bundle's rocmlite/ directory (the tree with compat/ and\" >&2",
+        '  echo "runtime/ in it). This script compiles those sources; it does not install a stack." >&2',
+        "  exit 2",
+        "fi",
+        'mkdir -p "$PREFIX/lib"',
+        "",
+        'echo "target    : ' + target + '"',
+        'echo "wavefront : ' + str(recipe["routes"]["wavefront"]) + '"',
+        'echo "fp16      : ' + str(recipe["routes"]["fp16 factors"]) + '"',
+        'echo "int8      : ' + str(recipe["routes"]["int8 products"]) + '"',
+        'echo "lds unit  : ' + str(recipe["routes"]["lds allocation granularity"]) + '"',
+        "",
+        "# What this library is, and what it is not:",
+    ]
+    for gate, state in recipe.get("gates", {}).items():
+        lines.append(f"#   {gate:<24} {state}")
+    lines.append("")
+    command = [str(part) for part in recipe["command"]]
+    lines.append(" \\\n  ".join(command))
+    lines.append("")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    path.chmod(0o755)
+    return path
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -256,6 +422,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("  cmake -S <TheRock> -B build \\\n    " + " \\\n    ".join(plan["cmake_args"]))
     else:
         print("RocmLite build plan — ROCm " + plan["rocm_version"] + ", targets " + ",".join(targets))
+        for target, why in plan["stack"]["standalone"].items():
+            print(f"  standalone: {why}")
         print("  components: " + ", ".join(plan["components"]["enabled"]))
         print("  skipped   : " + ", ".join(plan["components"]["skipped"]))
         print()

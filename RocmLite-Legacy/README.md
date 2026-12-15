@@ -199,16 +199,24 @@ Two real defects were found by actually running it, both fixed in this round:
   `gfx900` has packed fp16 only; `gfx803` has neither, plus offset-based flat scratch and no
   system-scope atomics. `tools/arch_caps.py` encodes that, marks what it does not assert
   (`gfx1031` dot2) as unverified, and refuses to call cross-family bytecode portable.
-- **What is still unwritten is named**: a `gfx906` dot2 tile, int8 GEMM, and the gfx803 runtime
-  bring-up. The convolution's HIP entry point now exists (`runtime/conv_launch.cpp`) and is
-  host-tested at the plan level; the kernel bodies do execute on the host through the stub
-  HIP runtime, but neither they nor the entry point have been through hipcc, and nothing
-  has run on a GPU.
+- **Both of our cards have a plan, and they are different plans.** `gfx1031` (6700 XT) gets the
+  stack; `gfx803` (RX 580) is in no TheRock target table, so it gets `librocmlite.so` built from
+  `runtime/` by `build-fallback-gfx803.sh`, with the ISA consequences — wave64, no dot2, no dot4,
+  512 B LDS allocation, offset-based flat scratch, no PCIe atomics — recorded per card. See
+  `docs/sdk.md` §4a.
+- **What is still unwritten is named**: a *tuned* `gfx906` dot2 tile and a `v_mad_u32_u24` int8
+  kernel. The int8 GEMM and the convolution themselves exist and are host-verified; what does not
+  exist is a version of either that has been measured. The convolution's HIP entry point
+  (`runtime/conv_launch.cpp`) is host-tested at the plan level and its kernel bodies execute on the
+  host through the stub HIP runtime, but neither has been through hipcc, and nothing has run on a
+  GPU.
 
 ```bash
 python3 tools/edition_matrix.py                                   # coverage x target
 python3 tools/arch_caps.py --tiers                                # why the targets are tiered
 python3 tools/inspect_sdk.py <sdk-dir-or.whl> --require gfx1031   # what device code actually ships
+python3 tools/sdk_plan.py --targets gfx1031,gfx803                # the plan for our two cards
+python3 tools/sdk_plan.py --targets gfx1031,gfx803 --write /opt/rocmlite   # + build scripts
 ```
 
 ## Honest limitations

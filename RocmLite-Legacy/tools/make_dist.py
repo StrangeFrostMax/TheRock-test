@@ -331,7 +331,9 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
 
         # SDK prefix files, with the destination left as a token the runner substitutes.
         import sdk_plan  # noqa: E402  (local import: only needed when building the bundle)
-        plan = sdk_plan.build_plan(["gfx1031"], "@PREFIX@")
+        # Both cards we own. gfx1031 gets the stack; gfx803 is in no TheRock target table, so it
+        # gets the standalone fallback library and the plan records why (see tools/sdk_plan.py).
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "@PREFIX@")
         sdk_plan.write_prefix_files(plan, out / "rocmlite" / "sdk")
 
         meta = {
