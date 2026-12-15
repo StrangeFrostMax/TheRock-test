@@ -72,6 +72,63 @@ class FallbackCompileTests(unittest.TestCase):
         count = int(run.stdout.strip().split(":")[1].split()[0])
         self.assertGreaterEqual(count, 40, "attention suite lost checks")
 
+    def test_every_documented_attention_capability_has_a_named_check(self):
+        """A pass count is not a list of what ran (AMD-Ecosystem/moat, references/validation.md).
+
+        The suite prints each check's name on request, so this asserts that the capabilities
+        `docs/attention.md` claims are each exercised by a check that actually executes. Writing
+        it found a real gap: GQA and MQA were only checked structurally -- the head-mapping
+        function -- and nothing compared a multi-head result against the reference. Both now have
+        end-to-end cases, which is why the count went 45 -> 47.
+        """
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "check"
+            cmd = [compiler(), "-std=c++17", "-O2", f"-I{COMPAT}",
+                   "-DROCMLITE_ATTENTION_HOST", str(HERE / "attention_check.cpp"), "-o",
+                   str(binary)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True,
+                                 env={**os.environ, "ROCMLITE_CHECK_NAMES": "1"})
+        names = {line[len("CHECK "):] for line in run.stdout.splitlines()
+                 if line.startswith("CHECK ")}
+        required = [
+            "MHA, no mask", "MHA, causal", "MHA, sliding window", "ALiBi",
+            "decode (q_len=1)", "chunked prefill",
+            "paged KV with a scrambled block table", "paged KV with a partial last block",
+            "GQA numerics", "MQA numerics", "GQA maps each query head",
+            "int8 KV, causal", "int4 KV, causal", "int4 low-nibble-first packing",
+            "zero point", "custom mask", "fully masked row is zero",
+            "large scores stay finite", "mutation: dropping the causal mask",
+            "mutation: dropping the scale",
+        ]
+        missing = [r for r in required if not any(r in n for n in names)]
+        self.assertEqual(missing, [], f"capabilities with no executing check: {missing}")
+
+    def test_attention_survives_every_contraction_setting(self):
+        """FMA contraction is a build flag, not a property of our source (moat: faults-numerics).
+
+        clang and nvcc both default to `-ffp-contract=fast`, and `fast` lets the backend fuse
+        differently in two copies of one expression. The reference here is double precision, so a
+        fuse changes the last bits of a float -- the question is whether the documented tolerance
+        still holds. It does, under all three settings, and that is measured rather than assumed.
+        """
+        import subprocess
+        for setting in ("off", "on", "fast"):
+            with self.subTest(setting=setting):
+                with tempfile.TemporaryDirectory() as tmp:
+                    binary = Path(tmp) / "check"
+                    cmd = [compiler(), "-std=c++17", "-O2", f"-ffp-contract={setting}",
+                           f"-I{COMPAT}", "-DROCMLITE_ATTENTION_HOST",
+                           str(HERE / "attention_check.cpp"), "-o", str(binary)]
+                    build = subprocess.run(cmd, capture_output=True, text=True)
+                    if build.returncode != 0:
+                        self.skipTest(f"compiler does not accept -ffp-contract={setting}")
+                    run = subprocess.run([str(binary)], capture_output=True, text=True)
+                self.assertIn("PASSED", run.stdout, run.stdout + run.stderr)
+
     def test_attention_is_clean_under_sanitizers(self):
         """An out-of-bounds scale read passed 45 checks and only ASan found it: keep a run.
 

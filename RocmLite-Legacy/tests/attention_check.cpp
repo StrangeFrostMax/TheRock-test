@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <vector>
 
@@ -35,8 +36,17 @@ using rocmlite::KvDtype;
 int checks = 0;
 int failures = 0;
 
+//: Set `ROCMLITE_CHECK_NAMES=1` to print every check's name, pass or fail.
+//:
+//: A pass COUNT is not a list of what ran: an early abort hides every later assertion, and a
+//: floor can be satisfied by the wrong checks. Naming them lets a test assert that each
+//: documented capability has a check that actually executes (AMD-Ecosystem/moat,
+//: references/validation.md, "A passing assertion COUNT is not a list of what was tested").
+const bool list_names = std::getenv("ROCMLITE_CHECK_NAMES") != nullptr;
+
 void check(bool ok, const char* what, double detail = 0.0) {
     ++checks;
+    if (list_names) std::printf("CHECK %s\n", what);
     if (!ok) {
         ++failures;
         std::printf("FAIL %s (%.9g)\n", what, detail);
@@ -269,6 +279,75 @@ void test_variants() {
         c.p.mask = AttentionMask::causal;
         run_case(c, "GQA shapes are accepted (per-head math is head-local)");
     }
+}
+
+
+//: End-to-end numerics for grouped heads. Until the check names were listed this did not exist:
+//: GQA and MQA were only checked structurally (rllKvHead maps head 3 to kv head 1), which says
+//: nothing about whether the kernel *reads* the kv head that mapping names. Every other case in
+//: this file runs with q_heads == kv_heads == 1.
+void test_grouped_numerics(int q_heads, int kv_heads, const char* label) {
+    AttentionParams p;
+    p.head_dim = 8;
+    p.q_len = 3;
+    p.kv_len = 10;
+    p.q_heads = q_heads;
+    p.kv_heads = kv_heads;
+    p.scale = 1.0f / std::sqrt(8.0f);
+    p.mask = AttentionMask::causal;
+
+    std::mt19937 rng(9001);
+    const int hd = p.head_dim;
+    std::vector<float> q = random_vec(size_t(q_heads) * p.q_len * hd, rng, 1.0f);
+    std::vector<float> k = random_vec(size_t(kv_heads) * p.kv_len * hd, rng, 1.0f);
+    std::vector<float> v = random_vec(size_t(kv_heads) * p.kv_len * hd, rng, 1.0f);
+
+    double worst = 0.0;
+    std::vector<float> acc(static_cast<size_t>(hd));
+    for (int qh = 0; qh < q_heads; ++qh) {
+        const int kvh = rocmlite::rllKvHead(p, qh);
+
+        // k/v are the base of the WHOLE cache: rllAttentionRow adds kvh * kv_len itself. Passing
+        // a per-head pointer double-counts the head and reads past the buffer -- which is how the
+        // first version of this test failed, with 1e27-sized garbage instead of a wrong number.
+        std::vector<float> out(size_t(p.q_len) * hd, 0.0f);
+        for (int qi = 0; qi < p.q_len; ++qi) {
+            const float* qrow = q.data() + (size_t(qh) * p.q_len + qi) * hd;
+            rocmlite::rllAttentionRow(qrow, k.data(), v.data(), out.data() + size_t(qi) * hd, p,
+                                      qh, qi, acc.data());
+        }
+        const float* kb = k.data() + size_t(kvh) * p.kv_len * hd;
+        const float* vb = v.data() + size_t(kvh) * p.kv_len * hd;
+
+        // Double reference over the same kv head, written out independently of the kernel.
+        for (int qi = 0; qi < p.q_len; ++qi) {
+            const float* qrow = q.data() + (size_t(qh) * p.q_len + qi) * hd;
+            std::vector<double> sc(size_t(p.kv_len), -1e300);
+            double m = -1e300;
+            for (int j = 0; j < p.kv_len; ++j) {
+                if (j > qi) continue;  // causal, q_offset/kv_offset are zero here
+                double sum = 0.0;
+                for (int d = 0; d < hd; ++d) sum += double(qrow[d]) * double(kb[j * hd + d]);
+                sc[j] = sum * p.scale;
+                m = std::max(m, sc[j]);
+            }
+            double l = 0.0;
+            for (int j = 0; j < p.kv_len; ++j) {
+                if (sc[j] == -1e300) continue;
+                sc[j] = std::exp(sc[j] - m);
+                l += sc[j];
+            }
+            for (int d = 0; d < hd; ++d) {
+                double a = 0.0;
+                for (int j = 0; j < p.kv_len; ++j) {
+                    if (sc[j] == -1e300) continue;
+                    a += sc[j] * double(vb[j * hd + d]);
+                }
+                worst = std::max(worst, std::fabs(a / l - double(out[size_t(qi) * hd + d])));
+            }
+        }
+    }
+    check(worst < 1e-5, label, worst);
 }
 
 void test_head_mapping() {
@@ -664,6 +743,8 @@ int main() {
     test_variants();
     test_quantised_all();
     test_head_mapping();
+    test_grouped_numerics(4, 2, "GQA numerics: 4 query heads over 2 kv heads, causal");
+    test_grouped_numerics(8, 1, "MQA numerics: 8 query heads over 1 kv head, causal");
     test_custom_mask();
     test_fully_masked_row();
     test_numerics();

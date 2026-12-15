@@ -20,6 +20,7 @@ it.
 | position bias | **ALiBi**-style linear bias, per-head slope, `slope * (kv_pos - q_pos)` |
 | shapes | **prefill** (`q_len > 1`) and **decode** (`q_len == 1`); `head_dim` up to `RLL_ATTENTION_MAX_HEAD_DIM` (128); any lengths |
 | KV storage | **contiguous**, and **paged** through a block table (vLLM-style), including a partial last block |
+| Head layouts | **MHA**, **MQA**, **GQA** — each with an end-to-end numeric case, not only a mapping check |
 | KV dtype | **fp32**, **int8** and **int4** (asymmetric, per-row or uniform scale, zero point) — 4x and 8x less memory |
 | sequencing | **chunked prefill / KV cache** via `q_offset` and `kv_offset`: the mask uses absolute positions, not array indices |
 | numerics | fp32 scores and accumulation, **streaming log-sum-exp** (the flash-attention recurrence), so large scores cannot overflow |
@@ -69,6 +70,12 @@ Two details the tests pin, because both are easy to get wrong and silent when wr
 
 Values agree with a double-precision reference computed on the **dequantised** K/V to within 1e-5,
 for int8 and int4, with and without causal masking and ALiBi.
+
+One contract worth stating because it fails silently: `k` and `v` point at **element 0 of the whole
+cache, for every head**. The row helpers add `kvh * kv_len` themselves. Handing a per-head pointer
+to `rllAttentionRow` counts the head twice and reads past the buffer — the GQA test did exactly that
+on its first run and returned numbers around 1e27 instead of a wrong answer, which is how it was
+found.
 
 What this does **not** do is arithmetic in int8. Scores and accumulation stay fp32, so the win is
 memory and bandwidth, not FLOPs. A true int8 score path (`v_dot4_i32_i8`, which gfx1031 has) needs

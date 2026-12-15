@@ -121,6 +121,32 @@ test_dist.py` runs that script into a scratch directory and additionally asserts
 `Logic/asm_full/<schedule>/<N>CU/Equality/`, the metadata records `compiled: false`, and a
 second invocation refuses to overwrite. What it does not prove: that the result compiles.
 
+## Faults adopted from MOAT, and what enforces them
+
+[AMD-Ecosystem/moat](https://github.com/AMD-Ecosystem/moat) is a CUDA-to-HIP porting project whose
+most useful export is not code: it is a fault list, accumulated from ports that actually ran. Two
+of its reference documents describe faults that would bite *here*, on code this project ships. Both
+are now gates rather than prose.
+
+| MOAT fault | why it is ours | what enforces it now |
+| --- | --- | --- |
+| **Compute capability is not a hardware identity on AMD.** gfx900, gfx906, gfx908 and gfx90a all report 9.0, so a table keyed on major.minor hands one part's kernels to another in a fat binary (`references/platform-limits.md`). | Three of the four GCN targets here — gfx900, gfx906, gfx90c — are exactly those 9.0 parts. | `tests/test_arch_identity.py`: the colliding targets must still get *different* strategy answers, and an AST/C++ scan forbids `.major`/`.minor` anywhere in the runtime or tools. |
+| **`gcnArchName` carries feature suffixes** (`gfx90a:sramecc+:xnack-`), so a table keyed on the bare name misses real devices. Strip the suffix and select on the name. | `tools/arch_caps.py` keyed on exact strings: `--target gfx1031` worked, `--target gfx1031:sramecc+` said "not modelled". | `normalise_arch()` plus nine tests: every table key round-trips, a suffixed lookup equals the plain one, and an unmodelled target is an **error, never a fallback guess**. |
+| **A failed device query leaves the last error set**, so the next `hipPeekAtLastError()` blames the kernel for something a query did. Check or clear at the query. | `classifyPointer()` and `captureState()` query the runtime on every launch, and the launch path ends in a last-error check. | Fixed in `runtime/non_wmma_dispatch.cpp` (both sites clear the error), pinned by a static test. |
+| **A passing assertion COUNT is not a list of what was tested** (`references/validation.md`). An early abort hides every later check, and a floor can be met by the wrong ones. | This project used count floors — `>= 40` — as its guard. | `ROCMLITE_CHECK_NAMES=1` makes the suite print every check's name; a test asserts each capability `docs/attention.md` claims has a check that executes. It immediately found one: GQA and MQA were only checked structurally. |
+| **FMA contraction is a build flag, not a property of the source** (`references/faults-numerics.md`). clang and nvcc default to `fast`, and `fast` can fuse two copies of one expression differently. | Every numeric claim here is "kernel vs double reference, to 1e-5" — a tolerance that a contraction change could move. | Measured, not assumed: the attention suite passes under `-ffp-contract=off`, `on` **and** `fast`, and that is a test. |
+
+Deliberately **not** taken, with the reason:
+
+- **The Windows gate, the graphics-interop waiver, the NVRTC/Triton sections.** Nothing here builds
+  for Windows, compiles kernels at runtime, or touches a graphics pipeline.
+- **The CUDA no-regression compile.** MOAT has a CUDA build to regress against; this project has a
+  double-precision reference instead, which is a stronger oracle for arithmetic and says nothing
+  about compilation.
+- **`AMD_LOG_LEVEL=3` dispatch counting.** It is the right method for proving a GPU test touched the
+  GPU, and it needs a GPU. It is recorded in `docs/graphs.md` as the method for gate 1, not claimed
+  as a gate that has run.
+
 ## What none of this proves
 
 - That `rocisa` accepts any gfx10.3 instruction the generator emits (`P2` is opt-in for

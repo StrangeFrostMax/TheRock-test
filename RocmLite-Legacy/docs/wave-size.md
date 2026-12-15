@@ -76,6 +76,11 @@ audit below does.
 
 ## 4. What we took from MOAT
 
+MOAT's fault lists kept paying after this document was written: two more of its entries are now
+gates rather than prose — device identity by `gcnArchName` rather than compute capability, and
+clearing the sticky error a failed query leaves behind. `docs/gates.md` ("Faults adopted from MOAT")
+is the current list, including the two we deliberately did not take.
+
 ### 4.1 The gate, as far as it can be honoured here
 
 MOAT proves a port by executing on both widths. This project cannot execute on either, so the

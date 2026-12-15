@@ -36,6 +36,25 @@ CAPTURE_HOSTILE = (
     "hipStreamWaitEvent", "hipMemcpyAsync", "hipMemsetAsync", "hipGraph",
 )
 
+def extract_function(text: str, name: str) -> str:
+    """Body of a free function, from its definition to the matching closing brace."""
+    start = text.find(name + "(")
+    if start < 0:
+        return ""
+    brace = text.find("{", start)
+    if brace < 0:
+        return ""
+    depth = 0
+    for i in range(brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return text[start:]
+
+
 def strip_comments(text: str) -> str:
     """Prose may name a builtin that must not be called; only code counts."""
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
@@ -178,6 +197,23 @@ class GraphContractTests(unittest.TestCase):
             text = strip_comments(path.read_text())
             for call in ("malloc(", "new ", "hipMalloc", "free("):
                 self.assertNotIn(call, text, f"{path.name} allocates while launching")
+
+    def test_failed_queries_clear_the_sticky_error(self):
+        """A query HIP cannot answer must not impersonate a failed kernel launch.
+
+        `hipPeekAtLastError()` reports the *stale* error, not this launch's, so every site that
+        inspects a query's return value has to clear the error on the failure branch.
+        (AMD-Ecosystem/moat, references/platform-limits.md.)
+        """
+        text = strip_comments((ROOT / "runtime" / "non_wmma_dispatch.cpp").read_text())
+        fn = extract_function(text, "classifyPointer")
+        self.assertIn("hipPointerGetAttributes", fn)
+        self.assertIn("hipGetLastError", fn,
+                      "classifyPointer() must clear the error after a failed attribute query")
+        fn = extract_function(text, "captureState")
+        self.assertIn("hipStreamIsCapturing", fn)
+        self.assertIn("hipGetLastError", fn,
+                      "captureState() must clear the error after a failed capture query")
 
     def test_attention_is_pure_cpp_so_it_can_be_tested(self):
         text = (COMPAT / "attention.hpp").read_text()
