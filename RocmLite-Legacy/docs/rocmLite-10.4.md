@@ -219,7 +219,7 @@ encoding existed, the ABI assumptions differ from every code object AMD ships.
 
 **Shipped as a patch** — `dist/` reconstructs the code base without a clone:
 `build_rocmlite.sh <new-dir>` copies the pristine 10.4.x payload (8 files), applies
-`rocmlite.patch` (71 files: every edit plus the runtime and the 64 logic documents) and
+`rocmlite.patch` (80 files: every edit plus the runtime and the 72 logic documents) and
 verifies the result against `MANIFEST.final.sha256`. `make_dist.py` self-checks the bundle
 by rebuilding from it and requiring a byte-identical tree, and `tests/test_dist.py` repeats
 that end-to-end on every test run. Two defects that this exercise caught are recorded in the
@@ -269,11 +269,11 @@ The honest split, because the sandbox has no GPU, no compiler and no ROCm:
 | claim | how it is proven | status |
 | --- | --- | --- |
 | patches apply, idempotently, to the 10.4 pin **and** to `develop` | `tools/apply_patches.py --check` on both slices | **measured** |
-| logic documents are schema-valid | `tools/gen_logic_suite.py` + `tests/test_logic_suite.py` | **measured** (64 docs across 4 targets, 0 failures) |
+| logic documents are schema-valid | `tools/gen_logic_suite.py` + `tests/test_logic_suite.py` | **measured** (72 docs across 4 targets, 0 failures) |
 | capability model agrees with the code | `tools/arch_caps.py --verify --tree …` | **measured** |
 | matrix table matches the build graph | `tools/edition_matrix.py` vs `BUILD_TOPOLOGY.toml` + target table | **measured** |
 | payload inventory works on dirs and wheels | `tests/test_inspect_sdk.py` (synthetic payload) | **measured** |
-| the shipped bundle rebuilds the code base byte-for-byte | `tools/make_dist.py` self-check + `tests/test_dist.py` | **measured** (75 files) |
+| the shipped bundle rebuilds the code base byte-for-byte | `tools/make_dist.py` self-check + `tests/test_dist.py` | **measured** (84 files) |
 | kernel produces correct numbers | needs the GPU: build with `--with-legacy-blend`, run `verify/gate1…` | **not executed** |
 | dispatcher compiles | needs hipcc | **not executed** |
 | packed-fp16/dot2 give the expected throughput | needs the GPU + profiling | **not executed** |

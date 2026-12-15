@@ -119,8 +119,8 @@ class Generator(unittest.TestCase):
             self.assertEqual(doc["ScheduleName"], "navi22")
             self.assertEqual(doc["CUCount"], 40)
             self.assertEqual(doc["IndexOrder"], [2, 3, 0, 1])
-            self.assertEqual(doc["ProblemType"]["DataType"] in
-                             (ls.DTYPE["f16"], ls.DTYPE["bf16"], ls.DTYPE["f32"]), True)
+            self.assertIn(doc["ProblemType"]["DataType"],
+                          (ls.DTYPE["f16"], ls.DTYPE["bf16"], ls.DTYPE["f32"], ls.DTYPE["i8"]))
 
     def test_directory_and_filename_convention(self) -> None:
         self.assertEqual(self.run_gen(), 0)
@@ -180,6 +180,105 @@ class Generator(unittest.TestCase):
     def test_missing_reference_is_an_error(self) -> None:
         self.ref.unlink()
         self.assertEqual(self.run_gen(), 2)
+
+    # ---------------------------------------------------------------- the ladder
+    def test_int8_variants_exist_only_where_the_dot_does(self) -> None:
+        """gfx1031 and gfx906 have v_dot4_i32_i8; gfx900 and gfx803 do not.
+
+        Emitting an i8 problem for a part with no int8 dot would not be a slow solution -- the
+        scalar body is correct -- it would be a solution whose name claims an instruction the
+        ISA lacks, which is the class of claim this repository has had to retract before.
+        """
+        self.assertEqual(self.run_gen(archs=("gfx1031", "gfx906")), 0)
+        i8 = sorted(f.name for f in self.out.rglob("*I8S*.yaml"))
+        self.assertEqual(len(i8), 8, i8)   # two arches x four transposes
+        for name in i8:
+            self.assertIn("navi22", str(self.out / "navi22") + name)
+
+        with tempfile.TemporaryDirectory() as other:
+            out2 = Path(other) / "asm_full"
+            argv = ["--reference-yaml", str(self.ref), "--out", str(out2),
+                    "--arch", "gfx803", "--arch", "gfx900"]
+            self.assertEqual(gen.main(argv), 0)
+            self.assertEqual(list(out2.rglob("*I8S*.yaml")), [])
+
+    def test_the_solution_name_states_its_rung(self) -> None:
+        """The rung is the one fact about a bootstrap solution that is not a guess."""
+        expect = {
+            "gfx906": {"HHS_HPA": "VALU_DOT2_", "I8S": "VALU_DOT4_", "SSS": "VALU_FMA_"},
+            "gfx900": {"HHS_HPA": "VALU_PK_"},
+            "gfx803": {"HHS_HPA": "VALU_FMA_"},
+            "gfx1031": {"HHS_HPA": "VALU_DOT2_", "I8S": "VALU_DOT4_"},
+        }
+        for arch, variants in expect.items():
+            with self.subTest(arch=arch), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "asm_full"
+                argv = ["--reference-yaml", str(self.ref), "--out", str(out), "--arch", arch]
+                self.assertEqual(gen.main(argv), 0)
+                for variant, prefix in variants.items():
+                    doc = yaml.safe_load(
+                        next(out.rglob(f"*_{variant}_NN_RocmLite.yaml")).read_text(encoding="utf-8"))
+                    self.assertTrue(doc["Solutions"][0]["SolutionNameMin"].startswith(prefix),
+                                    doc["Solutions"][0]["SolutionNameMin"])
+
+    def test_vega20_tiles_are_wave64_shaped(self) -> None:
+        """The reference profile: four 64-lane waves per workgroup, and a 128x128x32 tile."""
+        self.assertEqual(self.run_gen(archs=("gfx906",)), 0)
+        doc = yaml.safe_load(
+            next(self.out.rglob("*_HHS_HPA_NN_RocmLite.yaml")).read_text(encoding="utf-8"))
+        self.assertEqual(doc["ScheduleName"], "vega20")
+        self.assertEqual(doc["CUCount"], 60)
+        self.assertEqual(doc["Solutions"][0]["ISA"], [9, 0, 6])
+        for sol in doc["Solutions"]:
+            self.assertEqual(sol["WavefrontSize"], 64)
+            threads = sol["WorkGroup"][0] * sol["WorkGroup"][1] * sol["WorkGroup"][2]
+            self.assertEqual(threads % 64, 0, sol["WorkGroup"])
+            self.assertEqual(threads, 256)
+            self.assertEqual(sol["MacroTile0"], sol["WorkGroup"][0] * sol["ThreadTile"][0])
+        biggest = max(doc["Solutions"], key=lambda s: s["MacroTile0"] * s["MacroTile1"])
+        self.assertEqual((biggest["MacroTile0"], biggest["MacroTile1"], biggest["DepthU"]),
+                         (128, 128, 32))
+
+    def test_a_k_step_the_rung_cannot_consume_is_refused(self) -> None:
+        """v_dot2 needs an even DepthU, v_dot4 a multiple of four; otherwise the tile is unbuildable."""
+        cfg = gen.TARGETS["gfx906"]
+        pt = gen.build_problem_type(synthetic_reference()["ProblemType"], "f16", "f16", True,
+                                    False, False)
+        odd = ((0, [16, 16, 1], [4, 4], 17, 1, 1),)
+        with self.assertRaises(ValueError) as ctx:
+            gen.build_solution(0, cfg, "HHS_HPA", pt, odd)
+        self.assertIn("DepthU=17", str(ctx.exception))
+
+        pt8 = gen.build_problem_type(synthetic_reference()["ProblemType"], "i8", "i32", True,
+                                     False, False)
+        six = ((0, [16, 16, 1], [4, 4], 6, 1, 1),)
+        with self.assertRaises(ValueError):
+            gen.build_solution(0, cfg, "I8S", pt8, six)
+
+        # The shipped profile does satisfy both, which is the point of the guard existing.
+        for cfg_arch, variants in (("gfx906", ("f16", "i8")), ("gfx1031", ("f16", "i8"))):
+            for dtype in variants:
+                for i in range(3):
+                    gen.build_solution(i, gen.TARGETS[cfg_arch], "X",
+                                       gen.build_problem_type(
+                                           synthetic_reference()["ProblemType"], dtype,
+                                           "i32" if dtype == "i8" else dtype, True, False, False))
+
+    def test_int8_accumulates_in_i32(self) -> None:
+        self.assertEqual(self.run_gen(archs=("gfx906",)), 0)
+        doc = yaml.safe_load(
+            next(self.out.rglob("*_I8S_NN_RocmLite.yaml")).read_text(encoding="utf-8"))
+        self.assertEqual(doc["ProblemType"]["DataType"], ls.DTYPE["i8"])
+        self.assertEqual(doc["ProblemType"]["DestDataType"], ls.DTYPE["i32"])
+        self.assertEqual(doc["ProblemType"]["ComputeDataType"], ls.DTYPE["i32"])
+
+    def test_every_target_together_is_72_documents(self) -> None:
+        self.assertEqual(self.run_gen(archs=("gfx1031", "gfx906", "gfx900", "gfx803")), 0)
+        docs = sorted(self.out.rglob("*_RocmLite.yaml"))
+        self.assertEqual(len(docs), 72)   # 6+6+4+2 variants x 4 transposes
+        for path in docs:
+            self.assertEqual(ls.validate(yaml.safe_load(path.read_text(encoding="utf-8"))), [],
+                             f"{path} is not schema-valid")
 
 
 class Validator(unittest.TestCase):

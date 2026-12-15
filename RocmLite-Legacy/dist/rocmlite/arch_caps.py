@@ -490,6 +490,29 @@ def matmul_strategy(gfx: str) -> Dict[str, str]:
     }
 
 
+def gguf_rung(gfx: str) -> str:
+    """Which inner loop a quantised (GGUF) weight matrix gets on this target.
+
+    Mirrors `rllGgufBestRung()` in `runtime/gguf_gemm.hpp` -- same three names, same order of
+    preference -- because a ladder that is decided in two places is a ladder where one of them
+    is wrong. The C++ side takes the two capabilities as booleans from the device it is running
+    on; this side reads them from the table, so the two can only disagree if the table is wrong.
+
+    `I8` is preferred where it exists, `F16` next, `FMA` last. None of them is a rate claim:
+    nothing here has been timed, and `I8` trades activation precision for a wider dot.
+    """
+    c = lookup(gfx)
+    if c is None:
+        return "unknown"
+    if c.dot4_i8:
+        return "I8"
+    # dot2_f16 is tri-state; a non-empty string is truthy, which is how gfx803 claimed the
+    # instruction once. Test the value.
+    if c.dot2_f16 == "yes":
+        return "F16"
+    return "FMA"
+
+
 # --------------------------------------------------------------------------- verify
 
 
@@ -568,6 +591,10 @@ def report(gfx: str) -> str:
         f"  capabilities : {', '.join(flags)}",
         f"  dense GEMM    : {matmul_strategy(gfx)['verdict']} - {matmul_strategy(gfx)['how']}",
         f"  convolution   : {conv_strategy(gfx)['how']}",
+        f"  quantised GEMM: fused dequant at rung {gguf_rung(gfx)}"
+        + (" (v_dot4_i32_i8 on int8 activations)" if gguf_rung(gfx) == "I8"
+           else " (v_dot2_f32_f16 on fp16 pairs)" if gguf_rung(gfx) == "F16"
+           else " (fp32 fmaf: no dot on this part)"),
         f"  note          : {c.note}" if c.note else "",
         f"  source        : {c.source}",
     ]

@@ -145,14 +145,29 @@ plan with two names in it. It produces two, because the cards are not in the sam
 | wavefront | 32 lanes | 64 lanes |
 | fp16 factors | `v_dot2_f32_f16` | unpacked `v_fma_f32` — 1× fp32 math, not 2× |
 | int8 products | `v_dot4_i32_i8` | scalar/SDWA `sdot` — same function, four multiplies per instruction instead of one |
+| quantised GEMM rung | `I8` — int8 weights × int8 activation on `v_dot4_i32_i8` | `FMA` — dequantise to fp32 and `fmaf`; there is no dot to reach for |
 | LDS allocation unit | 1024 B | 512 B |
 | flat scratch | absolute | offset-based |
 | PCIe atomics | yes | no |
 | gate 0 (environment) | runnable | runnable |
-| gate 1 (generated logic) | runnable — 64 logic documents | **not applicable**: no TheRock build, so no generated logic exists to audit |
+| gate 1 (generated logic) | runnable — 72 logic documents | **not applicable**: no TheRock build, so no generated logic exists to audit |
 | gate 2 — convolution | runnable | runnable: it compiles the launcher itself and needs no stack |
 | gate 2 — matmul epilogue | runnable | **not applicable**: it links hipBLASLt, which this prefix does not contain |
 | gate 3 (PyTorch vs hipBLASLt) | runnable | **not applicable**: needs a PyTorch build for this target |
+
+The reference target for kernel work is neither of these two: it is `gfx906` (Vega 20), the
+newest GCN part with `v_dot2_f32_f16`, `v_dot4_i32_i8` and the 4-bit dot8. The plan records it as
+`reference.target` with the reason, so a tile shaped for "the newest method" is shaped against
+something that has an instruction for it, and the same kernels degrade down to Polaris by swapping
+one inner product (`docs/arch-ladder.md`).
+
+The 580 also has a **framework route** that this repository does not build: `framework_routes.gfx803`
+records the community stack (`ghcr.io/schaka/rocm-migraphx-ort-torch-builder:rocm10.1-gfx803`) with
+that project's own constraints quoted as theirs — bf16 unusable, VRAM at or below the rated clock,
+`LD_PRELOAD`/`HSA_OVERRIDE_GFX_VERSION` pre-set, `TENSOR_TOPK_OPT_LEVEL=-O0`. It carries **no
+digest**: a floating tag is not a pin, and a fabricated `sha256` would look reproducible while
+being nothing of the kind. Resolving one is an install-time step, and `tests/test_sdk.py` asserts
+the plan does not pretend otherwise.
 
 The plan carries that table as data — `stack.therock` / `stack.standalone`, a per-target
 `fallback_builds` recipe with the arch flag and the routes the kernels will take, and a gate list
@@ -197,7 +212,12 @@ each machine is what proves the first, gate 2 what proves the numbers.
   MFMA part's throughput. That is the accepted trade for having the feature at all.
 * `wmma.hpp` is source-shaped, not ABI-compatible with rocWMMA; code includes it instead of
   the real header.
-* The optimisation phase — packed intrinsics in `mma_sync`, a `v_dot2` tile for gfx906, a
-  `v_mad_u32_u24` int8 kernel — is deliberately not in this round. The numbers to beat do not
-  exist yet. (The int8 kernel and the implicit-GEMM convolution themselves *are* written; what is
-  not written is a *tuned* version of either, which is a different claim.)
+* The tiles are shaped, not tuned. `gen_logic_suite.py` now emits a wave64 profile for the
+  reference part (`TILES_VEGA20`: 64x64x16, 128x64x32, 128x128x32) with the rung in the solution
+  name, and a K step the rung cannot consume is refused — but no `TensileBenchmarkLibraryClient`
+  has run, so these are a register/wave-width argument and not a result. `docs/arch-ladder.md`
+  separates the two explicitly.
+* `runtime/non_wmma_fallback.hpp` still gates `v_dot2_f32_f16` on `__has_builtin` alone, which is a
+  compiler-level test rather than a target-level one. `runtime/gguf_gemm.hpp` gates on the builtin
+  *and* the ISA macro. The fallback's kernel is unchanged here, and the limitation is recorded in
+  `docs/arch-ladder.md` rather than fixed silently.

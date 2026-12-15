@@ -25,8 +25,8 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
   "payload_files": 8,
   "patch": {
     "path": "rocmlite.patch",
-    "bytes": 593841,
-    "files": 72
+    "bytes": 660097,
+    "files": 80
   },
   "changes": [
     {
@@ -127,6 +127,30 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
     },
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_HSS_HPA_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml",
       "kind": "added",
       "added_lines": 330,
       "removed_lines": 0
@@ -396,6 +420,30 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
       "removed_lines": 0
     },
     {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
+      "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml",
+      "kind": "added",
+      "added_lines": 330,
+      "removed_lines": 0
+    },
+    {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_SSS_NN_RocmLite.yaml",
       "kind": "added",
       "added_lines": 330,
@@ -462,7 +510,7 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
       "removed_lines": 0
     }
   ],
-  "logic_documents": 64,
+  "logic_documents": 72,
   "optional_patch_sets": [],
   "targets": [
     "gfx1031",
