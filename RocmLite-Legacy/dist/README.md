@@ -12,6 +12,7 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
 | `rocmlite/` | patcher, logic generator, schema snapshot, capability model, coverage matrix, payload inventory |
 | `rocmlite/rocmlite.json` | exactly which files were changed, how many lines, how many logic documents |
 | `rocmlite/MANIFEST.final.sha256` | the hash of every file this build produced |
+| `MANIFEST.bundle.sha256` | the hash of every file in *this* bundle -- including the headers in `rocmlite/compat/` and `rocmlite/runtime/`, which the SDK-tree manifests do not cover. `sha256sum -c MANIFEST.bundle.sha256` from the bundle root checks it |
 
 ## Provenance
 

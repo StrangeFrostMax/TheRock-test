@@ -176,6 +176,25 @@ ROCMLITE_PI_DEVICE int pi_dot_i4x8(unsigned a, unsigned b, int acc)
     return pi_wrap_add_i32(sum, acc);
 }
 
+/// Eight 4-bit weights against eight int8 activations -- the mixed-precision dot a quantised
+/// matvec needs, and the reason `polaris_gemv.hpp` can keep the weights packed while the
+/// activation is in registers at full int8. Eight products for eight `v_mad_i32_i24`: on gfx803
+/// this is the widest dot the part has short of the binary one.
+ROCMLITE_PI_DEVICE int pi_dot_i4x8_i8x8(unsigned w, unsigned a_lo, unsigned a_hi, int acc)
+{
+    signed char wv[8];
+    pi_unpack_i4x8(w, wv);
+    long long sum = 0;
+    for(int i = 0; i < 4; ++i)
+    {
+        sum += static_cast<long long>(wv[i])
+               * static_cast<signed char>((a_lo >> (8 * i)) & 0xFFu);
+        sum += static_cast<long long>(wv[4 + i])
+               * static_cast<signed char>((a_hi >> (8 * i)) & 0xFFu);
+    }
+    return pi_wrap_add_i32(sum, acc);
+}
+
 // --------------------------------------------------------------------------- 8-bit
 
 /// Four signed 8-bit products: the function `v_dot4_i32_i8` computes, which gfx803 does not have.

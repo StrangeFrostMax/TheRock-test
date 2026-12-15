@@ -546,6 +546,12 @@ INT_PRIMITIVES: Dict[str, Dict[str, object]] = {
         "substitute": "8 x v_mad_i32_i24 after sign extension",
         "note": "the unpack-first route; the fused alternative is unmeasured",
     },
+    "pi_dot_i4x8_i8x8": {
+        "native": None,
+        "substitute": "8 x v_mad_i32_i24 (both cards)",
+        "note": "4-bit weights against int8 activations: no dot instruction computes this on "
+                "either card, so it is the one primitive whose cost does not differ between them",
+    },
     "pi_dot_i8x4": {
         "cap": "dot4_i8",
         "native": ("v_dot4_i32_i8", 4),

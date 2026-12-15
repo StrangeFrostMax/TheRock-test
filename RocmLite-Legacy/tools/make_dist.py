@@ -7,7 +7,9 @@ The deliverable is not this repository. It is a directory (`dist/`) that contain
     rocmlite.patch        one unified diff: every edit + every new file (runtime, logic)
     rocmlite/             the tools, the schema snapshot and the records
     build_rocmlite.sh     copy payload -> destination, apply the patch, verify, done
-    MANIFEST.payload.sha256 / MANIFEST.final.sha256   before/after hashes
+    MANIFEST.payload.sha256 / MANIFEST.final.sha256   before/after hashes of the SDK tree
+    MANIFEST.bundle.sha256                            hashes of the bundle itself,
+                                                      including the headers it ships
 
 So the whole thing is reproducible and auditable in both directions: the payload is what
 AMD shipped, the patch is the complete delta, and the final manifest is what the result
@@ -379,6 +381,15 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
             return 1
         print(f"           byte-identical to the staged tree ({len(staged)} files)")
 
+        # A hash of the *bundle*, not of the SDK tree: `MANIFEST.final.sha256` covers what the
+        # patch produces, and the headers this bundle ships (compat/, runtime/, tools/, docs/) were
+        # in no manifest at all -- so "the hash of every file this build produced" was not true of
+        # the files most likely to be read. Written last, and excluding itself, so `sha256sum -c`
+        # in the bundle root verifies everything else.
+        bundle_files = [f for f in tree_files(out) if f != "MANIFEST.bundle.sha256"]
+        (out / "MANIFEST.bundle.sha256").write_text(
+            "".join(f"{sha256(out / rel)}  {rel}\n" for rel in bundle_files), encoding="utf-8")
+
         size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
         print()
         print(f"dist     : {out}  ({size/1e6:.1f} MB)")
@@ -428,6 +439,7 @@ It is hipBLASLt's source tree, patched, plus the RocmLite tools and records.
 | `rocmlite/` | patcher, logic generator, schema snapshot, capability model, coverage matrix, payload inventory |
 | `rocmlite/rocmlite.json` | exactly which files were changed, how many lines, how many logic documents |
 | `rocmlite/MANIFEST.final.sha256` | the hash of every file this build produced |
+| `MANIFEST.bundle.sha256` | the hash of every file in *this* bundle -- including the headers in `rocmlite/compat/` and `rocmlite/runtime/`, which the SDK-tree manifests do not cover. `sha256sum -c MANIFEST.bundle.sha256` from the bundle root checks it |
 
 ## Provenance
 

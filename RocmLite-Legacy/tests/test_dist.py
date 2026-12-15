@@ -75,6 +75,30 @@ class DistBundleTests(unittest.TestCase):
         bad = check_manifest(self.dest, DIST / "MANIFEST.final.sha256")
         self.assertEqual(bad, [], f"{len(bad)} files do not match MANIFEST.final.sha256")
 
+    def test_the_bundle_hashes_itself(self):
+        """Every file the bundle ships has a hash, including the headers.
+
+        `MANIFEST.final.sha256` covers the SDK tree the patch produces. The headers this bundle
+        hands to a user -- `rocmlite/compat/`, `rocmlite/runtime/`, the tools and the docs -- were
+        in no manifest at all, so the one claim a user could not check was that the C++ they were
+        about to compile is the C++ that was tested. `MANIFEST.bundle.sha256` closes that, and this
+        test verifies it the way a user would, from the bundle root.
+        """
+        manifest = DIST / "MANIFEST.bundle.sha256"
+        self.assertTrue(manifest.exists(), "MANIFEST.bundle.sha256 is missing")
+        listed = {}
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            digest, rel = line.split("  ", 1)
+            listed[rel] = digest
+        for path in (DIST / "rocmlite" / "compat" / "rocmlite").glob("*.hpp"):
+            rel = path.relative_to(DIST).as_posix()
+            self.assertIn(rel, listed, f"{rel} is shipped and not hashed")
+            self.assertEqual(listed[rel], sha256(path), f"{rel} does not match its hash")
+        self.assertIn("rocmlite/docs/polaris-int.md", listed)
+        self.assertIn("rocmlite/compat/rocmlite/polaris_gemv.hpp", listed)
+        self.assertNotIn("MANIFEST.bundle.sha256", listed, "a manifest cannot hash itself")
+        self.assertIn("rocmlite/compat/rocmlite/packed_int.hpp", listed)
+
     def test_patches_took_effect(self):
         arch = self.dest / "projects/hipblaslt/tensilelite/tensilelite/Common/Architectures.py"
         text = arch.read_text(encoding="utf-8")
