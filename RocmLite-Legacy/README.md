@@ -48,6 +48,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `compat/rocmlite/attention_tile.hpp` | Tiled attention: K/V tiles staged in LDS for a workgroup of 64 query rows, so global K/V reads fall by the tile width | `[host-verified]` 33 checks against `rllAttentionRow` itself -- lengths that divide the tile, do not divide it, and are shorter than one; every mask, ALiBi, GQA and a scrambled paged cache; a fully masked row is zero and not NaN; a stage that is one tile stale must differ; the read counts and 8 kB LDS footprint as arithmetic |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/wave_audit.py` | Wave-width audit: no `warpSize`, no wave intrinsics, no hardcoded lanes; capability model checked against MOAT's arch table | `[host-verified]` 7 tests, including a planted-fault self-test |
+| `tools/pending.py` + `docs/pending.md` | Every check that skips in this environment and every "if the measurement comes back X, do Y" the pages state, extracted rather than retyped | `[repo-verified]` 8 tests: the register matches the tree (`--check`), every `skipTest` site and every gate is present by extraction, every external tree names a fetch script that exists, every conditional item resolves to text that is really there, and an injected skip shows up without editing the register |
 | `tools/sdk_plan.py` | The drop-in prefix: real `THEROCK_ENABLE_*` flags, target list, env, version stamp | `[repo-verified]` flags cross-checked against the tree; inert flags are flagged |
 | `runtime/non_wmma_policy.hpp` | The descriptor decisions the fallback makes — orientation from layout order *and* `op_A`/`op_B`, output order, batch admissibility, epilogue mapping — with no HIP call in sight | `[host-verified]` 107 checks against the recorded ABI, including every enum value that must be refused and the four-case orientation truth table |
 | `compat/rocmlite/navi_gemv.hpp` | The RX 6700 XT's wave32 quantised matvec: one wave per row, two block mappings, a five-step LDS tree, an opt-in int4-activation rung built on `v_dot8_i32_i4`, and **two rows per wave** in both shapes it can take | `[host-verified]` 610 checks: both mappings cover the row exactly once, the tree runs lane by lane, every row against a 64-bit reference, the int4 rung inside its derived error bound, block-for-block agreement with the 580's wave64 matvec, and the two-row kernels against the single-row wave -- which is how the page's claim that they halve the serial span was found to be false |
@@ -100,7 +101,7 @@ fail).
 #    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
 python3 -m pip install --user pyyaml
 
-# 1. Everything that runs without a GPU: 300 tests, including the C++ checks below.
+# 1. Everything that runs without a GPU: 308 tests, including the C++ checks below.
 python3 -m unittest discover -s tests -t tests
 
 # 2. The C++ suites, one by one, exactly as the test runner builds them.
@@ -116,6 +117,9 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat/rocmlite \
     tests/polaris_wgtile_check.cpp -o /tmp/wgtile && /tmp/wgtile      # 500 checks
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat -DROCMLITE_ATTENTION_HOST \
     tests/attention_tile_check.cpp -o /tmp/attile && /tmp/attile      # 33 checks
+
+# What is still pending, and what would settle it (generated from the tests and the pages):
+python3 tools/pending.py --check
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I runtime \
     tests/gguf_gemm_check.cpp    -o /tmp/gguf     && /tmp/gguf        # 40 checks
 
@@ -397,6 +401,8 @@ docs/navi22.md       the 6700 XT's page: dot2/dot4/dot8, what each primitive cos
                      implemented, the wave32 matvec and its int4-activation rung, the two-row
                      wave that is now written and why it is not the default, and what is
                      deliberately absent (bf16, matrix cores)
+docs/pending.md      every check that skips here and every conditional next step the pages
+                     state, with the reason and the way to run it -- generated, so it cannot drift
 docs/isa-inventory.md  what the two cards' ISAs offer, capability by capability, and which of it
                      this repository uses: evidence, builtin reachability, and the five things
                      worth using next — with the two false claims this page found recorded in it

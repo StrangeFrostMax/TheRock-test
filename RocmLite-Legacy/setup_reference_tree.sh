@@ -12,6 +12,9 @@
 #     tools/gen_logic_suite.py --reference-yaml <dir>/projects/hipblaslt/.../aldebaran...
 # It is NOT a build tree. To build, use TheRock with the rocm-libraries submodule.
 #
+# For the LLVM side (the ISA inventory's `--tree` check) see `setup_llvm_subset.sh`, which does the
+# same thing for eight `.td` files and is the reason that check is no longer unrunnable.
+#
 # Usage: ./setup_reference_tree.sh [target-dir]
 set -euo pipefail
 
