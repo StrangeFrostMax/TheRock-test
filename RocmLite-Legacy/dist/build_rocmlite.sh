@@ -61,7 +61,8 @@ if [ -f "$here/rocmlite/sdk/rocmlite-env.sh" ]; then
     chmod +x "$dest/rocmlite-env.sh"
     mkdir -p "$dest/.info"
     cp "$here/rocmlite/sdk/.info/version" "$dest/.info/version"
-    cp "$here/rocmlite/sdk/rocmlite-sdk.json" "$dest/rocmlite/rocmlite-sdk.json"
+    sed "s|@PREFIX@|$dest|g" "$here/rocmlite/sdk/rocmlite-sdk.json" \
+        > "$dest/rocmlite/rocmlite-sdk.json"
 fi
 if [ -d "$here/rocmlite/compat/rocmlite" ]; then
     mkdir -p "$dest/include"

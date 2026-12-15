@@ -43,28 +43,43 @@ inline float fp8_e4m3_to_float(uint8_t v) noexcept {
     return sign ? -value : value;
 }
 
-// Nearest representable e4m3 value, ties to even. Implemented as a search over the 127
-// finite codepoints against the (exact) decoder, which is slower than bit twiddling but is
-// obviously correct: the result is provably the closest representable value.
+// Nearest representable e4m3 value, ties to even, in O(1).
+//
+// This used to scan the 127 finite codepoints per element. Correct, and unusable: an encoder
+// that costs 127 iterations per value belongs nowhere near a kernel. The bit maths below is
+// the standard decompose-round-recompose, with `nearbyintf` giving round-to-nearest-even from
+// the FPU mode; tests/numeric_check.cpp verifies it against the old scan (kept there as the
+// reference) over every representable value, a random sweep and the edge cases.
 inline uint8_t float_to_fp8_e4m3(float x) noexcept {
     if (std::isnan(x)) return 0x7F;
-    const bool neg = std::signbit(x);
+    const uint8_t sign_bit = std::signbit(x) ? 0x80 : 0x00;
     float a = std::fabs(x);
-    if (a > 448.0f) a = 448.0f;                      // saturate, do not overflow to NaN
+    if (a > 448.0f) a = 448.0f;                 // saturate: e4m3fn has no infinity
 
-    uint8_t best = 0;
-    float best_err = 1e30f;
-    for (int code = 0; code <= 0x7E; ++code) {       // 0x7F is NaN
-        const float v = fp8_e4m3_to_float(static_cast<uint8_t>(code));
-        const float err = std::fabs(v - a);
-        const bool closer = err < best_err;
-        const bool tie_but_even = (err == best_err) && ((code & 1) == 0) && ((best & 1) != 0);
-        if (closer || tie_but_even) {
-            best = static_cast<uint8_t>(code);
-            best_err = err;
+    int exp_field = 0;
+    int mant = 0;
+    if (a >= std::ldexp(1.0f, -6)) {             // normal range: exp field >= 1
+        int e2 = 0;
+        const float frac = std::frexp(a, &e2);  // a = frac * 2^e2, frac in [0.5, 1)
+        exp_field = e2 - 1 + 7;                  // bias 7
+        mant = static_cast<int>(std::nearbyintf((frac * 2.0f - 1.0f) * 8.0f));
+        if (mant == 8) {                         // rounded into the next exponent
+            mant = 0;
+            ++exp_field;
+        }
+    } else {                                     // subnormal: step 2^-9
+        mant = static_cast<int>(std::nearbyintf(a * 512.0f));
+        if (mant == 8) {
+            mant = 0;
+            exp_field = 1;
         }
     }
-    return neg ? static_cast<uint8_t>(best | 0x80) : best;
+    if (exp_field > 15 || (exp_field == 15 && mant > 6)) {
+        exp_field = 15;                          // 448 is the largest finite value
+        mant = 6;
+    }
+    const uint8_t code = static_cast<uint8_t>((exp_field << 3) | mant);
+    return static_cast<uint8_t>(sign_bit | code);
 }
 
 inline float fp8_e5m2_to_float(uint8_t v) noexcept {
@@ -84,24 +99,35 @@ inline float fp8_e5m2_to_float(uint8_t v) noexcept {
 
 inline uint8_t float_to_fp8_e5m2(float x) noexcept {
     if (std::isnan(x)) return 0x7F;
-    const bool neg = std::signbit(x);
+    const uint8_t sign_bit = std::signbit(x) ? 0x80 : 0x00;
     float a = std::fabs(x);
-    if (std::isinf(a)) return static_cast<uint8_t>((neg ? 0x80 : 0x00) | 0x7C);
-    if (a > 57344.0f) a = 57344.0f;
+    if (std::isinf(a)) return static_cast<uint8_t>(sign_bit | 0x7C);
+    if (a > 57344.0f) a = 57344.0f;              // saturate rather than overflow to inf
 
-    uint8_t best = 0;
-    float best_err = 1e30f;
-    for (int code = 0; code <= 0x7B; ++code) {       // 0x7C = inf, 0x7D..0x7F = NaN
-        const float v = fp8_e5m2_to_float(static_cast<uint8_t>(code));
-        const float err = std::fabs(v - a);
-        const bool closer = err < best_err;
-        const bool tie_but_even = (err == best_err) && ((code & 1) == 0) && ((best & 1) != 0);
-        if (closer || tie_but_even) {
-            best = static_cast<uint8_t>(code);
-            best_err = err;
+    int exp_field = 0;
+    int mant = 0;
+    if (a >= std::ldexp(1.0f, -14)) {            // normal range
+        int e2 = 0;
+        const float frac = std::frexp(a, &e2);
+        exp_field = e2 - 1 + 15;                 // bias 15
+        mant = static_cast<int>(std::nearbyintf((frac * 2.0f - 1.0f) * 4.0f));
+        if (mant == 4) {
+            mant = 0;
+            ++exp_field;
+        }
+    } else {                                     // subnormal: step 2^-16
+        mant = static_cast<int>(std::nearbyintf(a * 65536.0f));
+        if (mant == 4) {
+            mant = 0;
+            exp_field = 1;
         }
     }
-    return neg ? static_cast<uint8_t>(best | 0x80) : best;
+    if (exp_field >= 31) {                       // clamp to max finite, do not emit inf
+        exp_field = 30;
+        mant = 3;
+    }
+    const uint8_t code = static_cast<uint8_t>((exp_field << 2) | mant);
+    return static_cast<uint8_t>(sign_bit | code);
 }
 
 // --------------------------------------------------------------------------- bf16

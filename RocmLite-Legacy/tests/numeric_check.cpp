@@ -59,6 +59,91 @@ double ref_e5m2(uint8_t v) {
     return s ? -value : value;
 }
 
+// Reference encoder: the exhaustive scan the shipped encoder used to perform. Correct by
+// construction (it evaluates every finite codepoint), therefore a trustworthy oracle for the
+// O(1) bit-maths version that replaced it for device use.
+uint8_t ref_encode_e4m3_scan(float x) {
+    if (std::isnan(x)) return 0x7F;
+    const bool neg = std::signbit(x);
+    float a = std::fabs(x);
+    if (a > 448.0f) a = 448.0f;
+    uint8_t best = 0;
+    float best_err = 1e30f;
+    for (int code = 0; code <= 0x7E; ++code) {
+        const float v = rocmlite::fp8_e4m3_to_float(static_cast<uint8_t>(code));
+        const float err = std::fabs(v - a);
+        const bool closer = err < best_err;
+        const bool tie_even = (err == best_err) && ((code & 1) == 0) && ((best & 1) != 0);
+        if (closer || tie_even) {
+            best = static_cast<uint8_t>(code);
+            best_err = err;
+        }
+    }
+    return neg ? static_cast<uint8_t>(best | 0x80) : best;
+}
+
+uint8_t ref_encode_e5m2_scan(float x) {
+    if (std::isnan(x)) return 0x7F;
+    const bool neg = std::signbit(x);
+    float a = std::fabs(x);
+    if (std::isinf(a)) return static_cast<uint8_t>((neg ? 0x80 : 0x00) | 0x7C);
+    if (a > 57344.0f) a = 57344.0f;
+    uint8_t best = 0;
+    float best_err = 1e30f;
+    for (int code = 0; code <= 0x7B; ++code) {
+        const float v = rocmlite::fp8_e5m2_to_float(static_cast<uint8_t>(code));
+        const float err = std::fabs(v - a);
+        const bool closer = err < best_err;
+        const bool tie_even = (err == best_err) && ((code & 1) == 0) && ((best & 1) != 0);
+        if (closer || tie_even) {
+            best = static_cast<uint8_t>(code);
+            best_err = err;
+        }
+    }
+    return neg ? static_cast<uint8_t>(best | 0x80) : best;
+}
+
+void test_fp8_encoder_equivalence() {
+    // 1. every finite codepoint round-trips
+    for (int code = 0; code <= 0x7E; ++code) {
+        const float v = rocmlite::fp8_e4m3_to_float(static_cast<uint8_t>(code));
+        check(rocmlite::float_to_fp8_e4m3(v) == code, "e4m3 fast encoder round-trip", code);
+    }
+    for (int code = 0; code <= 0x7B; ++code) {
+        const float v = rocmlite::fp8_e5m2_to_float(static_cast<uint8_t>(code));
+        check(rocmlite::float_to_fp8_e5m2(v) == code, "e5m2 fast encoder round-trip", code);
+    }
+
+    // 2. midpoints resolve the same way as the scan (ties to even)
+    for (int code = 0; code < 0x7E; ++code) {
+        const float lo = rocmlite::fp8_e4m3_to_float(static_cast<uint8_t>(code));
+        const float hi = rocmlite::fp8_e4m3_to_float(static_cast<uint8_t>(code + 1));
+        const float mid = 0.5f * (lo + hi);
+        check(rocmlite::float_to_fp8_e4m3(mid) == ref_encode_e4m3_scan(mid),
+              "e4m3 midpoint matches the scan oracle", code);
+    }
+
+    // 3. random sweep over the whole range, including subnormals and saturation
+    std::mt19937 rng(4242);
+    std::uniform_real_distribution<float> uniform(-600.0f, 600.0f);
+    std::uniform_real_distribution<float> small(-0.02f, 0.02f);
+    int mismatches = 0;
+    for (int i = 0; i < 20000; ++i) {
+        const float x = (i % 3 == 0) ? small(rng) : uniform(rng);
+        if (rocmlite::float_to_fp8_e4m3(x) != ref_encode_e4m3_scan(x)) ++mismatches;
+        if (rocmlite::float_to_fp8_e5m2(x) != ref_encode_e5m2_scan(x)) ++mismatches;
+    }
+    check(mismatches == 0, "fast encoders agree with the scan oracle on 20k samples", mismatches);
+
+    // 4. the extremes
+    check(rocmlite::float_to_fp8_e4m3(448.0f) == 0x7E, "e4m3 encodes 448 as 0x7E");
+    check(rocmlite::float_to_fp8_e4m3(-448.0f) == 0xFE, "e4m3 encodes -448 as 0xFE");
+    check(rocmlite::float_to_fp8_e4m3(0.0f) == 0x00, "e4m3 encodes +0");
+    check(rocmlite::float_to_fp8_e4m3(-0.0f) == 0x80, "e4m3 keeps the sign of -0");
+    check(rocmlite::float_to_fp8_e4m3(std::ldexp(1.0f, -9)) == 0x01, "e4m3 smallest subnormal");
+    check(rocmlite::float_to_fp8_e5m2(57344.0f) == 0x7B, "e5m2 encodes max finite as 0x7B");
+}
+
 void test_fp8() {
     // 1. every code decodes to the reference value
     for (int code = 0; code < 256; ++code) {
@@ -182,7 +267,7 @@ void test_sparse24() {
     check(rocmlite::sparse24_compress(dense, k, packed, meta), "2:4 compress accepts a 2:4 tensor");
 
     float restored[k];
-    rocmlite::sparse24_decompress(packed, meta, k, restored);
+    check(rocmlite::sparse24_decompress(packed, meta, k, restored), "decompress accepts valid metadata");
     bool same = true;
     for (int i = 0; i < k; ++i) same = same && (restored[i] == dense[i]);
     check(same, "decompress(compress(x)) == x exactly");
@@ -197,8 +282,24 @@ void test_sparse24() {
     for (int i = 0; i < k; ++i) x[i] = 0.25f * static_cast<float>(i + 1);
     float dense_dot = 0.0f;
     for (int i = 0; i < k; ++i) dense_dot = std::fmaf(dense[i], x[i], dense_dot);
-    const float sparse_dot = rocmlite::sparse24_dot(packed, meta, x, k);
+    float sparse_dot = 0.0f;
+    check(rocmlite::sparse24_dot(packed, meta, x, k, &sparse_dot), "dot accepts valid metadata");
     check(sparse_dot == dense_dot, "sparse dot == dense dot", sparse_dot);
+
+    // Malformed metadata must be rejected, not read past the packed buffer: this is the bug
+    // class that turns a corrupt file into an out-of-bounds read.
+    uint8_t bad_meta[k / 4];
+    std::memcpy(bad_meta, meta, sizeof(bad_meta));
+    bad_meta[1] = 0x07;   // three bits set: 3 of 4 in that group
+    float scratch[k];
+    check(!rocmlite::sparse24_decompress(packed, bad_meta, k, scratch), "decompress rejects a 3-of-4 mask");
+    float dummy = 0.0f;
+    check(!rocmlite::sparse24_dot(packed, bad_meta, x, k, &dummy), "dot rejects a 3-of-4 mask");
+    bad_meta[1] = 0x06;   // bits 1 and 2: two bits, different positions
+    check(rocmlite::sparse24_decompress(packed, bad_meta, k, scratch),
+          "a 2-of-4 mask with different positions is accepted");
+    bad_meta[2] = 0x00;                                      // zero bits: invalid
+    check(!rocmlite::sparse24_decompress(packed, bad_meta, k, scratch), "decompress rejects a 0-of-4 mask");
 
     // a tensor that is not 2:4 must be rejected rather than silently mangled
     float bad[k];
@@ -212,6 +313,7 @@ void test_sparse24() {
 
 int main() {
     test_fp8();
+    test_fp8_encoder_equivalence();
     test_bf16();
     test_df64();
     test_sparse24();

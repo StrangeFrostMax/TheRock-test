@@ -66,14 +66,26 @@
 #define ROCMLITE_NATIVE_DOT4_I8 1    // v_dot4_i32_i8
 #define ROCMLITE_NATIVE_FP8 0
 #define ROCMLITE_NATIVE_FP64_FAST 0  // 1:2 fp64, not the CDNA 1:1-ish rate
-#elif defined(ROCMLITE_ARCH_RDNA1) || defined(ROCMLITE_ARCH_RDNA2)
+#elif defined(ROCMLITE_ARCH_RDNA1)
 #define ROCMLITE_NATIVE_PACKED_F16 1
+// RDNA1's ISA revision was not in the LLVM feature table that was checked (only 10.3.0 was),
+// so this stays conservative: opt in with ROCMLITE_ASSUME_DOT2_F16 once someone assembles it.
+// arch_caps.py marks the same target "unverified" - the two must not disagree.
 #ifndef ROCMLITE_ASSUME_DOT2_F16
-#define ROCMLITE_NATIVE_DOT2_F16 0   // present on some 10.x parts; probe before relying on it
+#define ROCMLITE_NATIVE_DOT2_F16 0
+#define ROCMLITE_NATIVE_DOT4_I8 0
 #else
 #define ROCMLITE_NATIVE_DOT2_F16 1
+#define ROCMLITE_NATIVE_DOT4_I8 1
 #endif
-#define ROCMLITE_NATIVE_DOT4_I8 0    // RDNA2 has no v_dot4; dp4a must be synthesised
+#elif defined(ROCMLITE_ARCH_RDNA2)
+#define ROCMLITE_NATIVE_PACKED_F16 1
+// LLVM gates v_dot2_f32_f16 on FeatureDot10Insts, and FeatureISAVersion10_3_0 (gfx1030 and
+// gfx1031 alike) enables Dot1/Dot2/Dot5/Dot6/Dot7/Dot10. So RDNA2 does have the dot2
+// instruction; an earlier revision of this header said it did not. bf16 dot2 is Dot9, which
+// gfx10.3 lacks - that distinction is real and preserved.
+#define ROCMLITE_NATIVE_DOT2_F16 1
+#define ROCMLITE_NATIVE_DOT4_I8 1    // v_dot4_u32_u8 (Dot7) and signed v_dot4_i32_i8 (Dot1)
 #define ROCMLITE_NATIVE_FP8 0
 #define ROCMLITE_NATIVE_FP64_FAST 0  // Navi22 fp64 is a small fraction of fp32
 #elif defined(ROCMLITE_ARCH_RDNA3)

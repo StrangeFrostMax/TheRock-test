@@ -7,7 +7,7 @@
   "payload_files": 8,
   "patch": {
     "path": "rocmlite.patch",
-    "bytes": 564682,
+    "bytes": 570099,
     "files": 71
   },
   "changes": [
@@ -404,19 +404,19 @@
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.cpp",
       "kind": "added",
-      "added_lines": 353,
+      "added_lines": 434,
       "removed_lines": 0
     },
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.hpp",
       "kind": "added",
-      "added_lines": 87,
+      "added_lines": 83,
       "removed_lines": 0
     },
     {
       "path": "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_fallback.hpp",
       "kind": "added",
-      "added_lines": 420,
+      "added_lines": 469,
       "removed_lines": 0
     },
     {

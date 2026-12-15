@@ -183,8 +183,8 @@ These are the differences that change code, in the order they bite.
 | --- | --- | --- | --- | --- |
 | wavefront | 64 | 64 | 64 | All three are wave64: tiles must be written for 64 lanes, unlike `gfx1031`'s 32 |
 | packed fp16 (`v_pk_*_f16`) | **no** | yes | yes | on `gfx803` fp16 math runs at 1× fp32 rate — fp16 is a *storage* saving only |
-| `v_dot2_f32_f16` | no | no | **yes** | the fastest fp16 GEMM path exists on `gfx906` alone |
-| `v_dot4_i32_i8` | no | no | **yes** | int8 inference is 1 instruction on `gfx906`, a synthesis on the others |
+| `v_dot2_f32_f16` | no | no | **yes** | present on `gfx906` **and** RDNA2 (LLVM `Dot10` in ISA 10.3.0); absent on `gfx900`/`gfx803` |
+| `v_dot4_*` int8 | no | no | **yes** | `Dot7`/`Dot1` are in ISA 10.3.0 too, so RDNA2 has it as well; the int8 *kernel* is still unwritten |
 | matrix cores | no | no | no | every GEMM here is VALU; there is no MFMA/WMMA to fall back to |
 | flat scratch | offset-based | absolute | absolute | code objects must be built for the right ABI; a mismatch is a crash, not a slowdown |
 | PCIe/system atomics | no | yes | yes | the modern runtime's system-scope assumptions are why `gfx803` is a bring-up, not a flag |
@@ -192,9 +192,10 @@ These are the differences that change code, in the order they bite.
 
 What this means for kernels we write:
 
-1. **`gfx1031`**: wave32, packed fp16, dot2 *unverified*. The shipped VALU GEMM uses
-   `v_pk_*_f16` tiling with a `v_dot2` allowlist that is **opt-in** (`--with dot2`) — we do
-   not claim the assembler accepts it on 10.3.1 until someone assembles it.
+1. **`gfx1031`**: wave32, packed fp16, dot2 present. The shipped fp16 kernel calls
+   `__builtin_amdgcn_fdot2` (two-FMA fallback when the builtin is unavailable) and the
+   dispatcher selects it per device. Tensile's own dot2 allowlist stays **opt-in** because it
+   changes generated assembly, which is a different claim from `arch_caps`'s.
 2. **`gfx906`**: same code path, but the dot2 allowlist is expected to be a real win; a
    dedicated `v_dot2_f32_f16` tile is the natural next kernel. `v_dot4_i32_i8` makes int8
    inference genuinely fast — the only legacy part here where that is true.
@@ -234,6 +235,15 @@ README: the logic was being written one directory too shallow (`Logic/` instead 
   targets (20 `navi22`/`gfx1031`, 20 `vega20`/`gfx906`, 16 `vega10`/`gfx900`,
   8 `r9nano`/`gfx803`), each carrying its own `ISA`, `WavefrontSize` and `CUCount`;
 * patches P1–P3 so the host actually finds and loads those libraries.
+
+**Written and CPU-verified** — `compat/rocmlite/`:
+`numeric.hpp` (fp8 e4m3/e5m2 codecs checked against an independent bit-field reference over
+all 256 codepoints, bf16 against IEEE rounding, `df64` against a double reference,
+per-tensor scaling), `sparse24.hpp` (2:4 compress/expand round-trip and a reference dot),
+`limits.hpp` (per-arch capability policy: native / emulated / unavailable), `wmma.hpp`
+(fragment/load/mma/store over VALU — algorithm verified on the CPU, device build unproven).
+788 + 8 checks, run by `tests/test_numeric.py` with g++. This is the only executed code in
+the project so far.
 
 **Designed, not written** (each needs its own numerics work; listed so the gap is explicit):
 

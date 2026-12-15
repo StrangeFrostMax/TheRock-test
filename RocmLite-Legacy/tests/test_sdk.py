@@ -76,6 +76,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(routes["fp8"]["gfx1031"], "emulated")
         self.assertEqual(routes["sparse24"]["gfx1031"], "emulated")
         self.assertEqual(routes["packed_f16"]["gfx1031"], "native")
+        # ISA 10.3.0 has Dot10/Dot7, so these are native, not emulated
+        self.assertEqual(routes["dot2_f16"]["gfx1031"], "native")
+        self.assertEqual(routes["dot4_i8"]["gfx1031"], "native")
         self.assertFalse(caps.mfma or caps.wmma)
 
     def test_nothing_is_claimed_native_without_hardware(self):
@@ -147,6 +150,17 @@ class FallbackHeaderTests(unittest.TestCase):
         self.assertIn("#define ROCMLITE_WAVE 32", text)
         self.assertEqual(arch_caps.CAPS["gfx1031"].wave, 32)
         self.assertEqual(arch_caps.CAPS["gfx803"].wave, 64)
+
+    def test_header_and_capability_model_agree_on_dot_instructions(self):
+        """One source of truth: the C++ header must not claim what arch_caps.py disclaims."""
+        text = (COMPAT / "limits.hpp").read_text()
+        rdna2 = text.split("#elif defined(ROCMLITE_ARCH_RDNA2)")[1].split("#elif")[0]
+        self.assertIn("#define ROCMLITE_NATIVE_DOT2_F16 1", rdna2)
+        rdna1 = text.split("#elif defined(ROCMLITE_ARCH_RDNA1)")[1].split("#elif")[0]
+        self.assertIn("#define ROCMLITE_NATIVE_DOT2_F16 0", rdna1,
+                      "RDNA1 is unverified in arch_caps; the header must default to off")
+        self.assertEqual(arch_caps.CAPS["gfx1010"].dot2_f16, "unverified")
+        self.assertEqual(arch_caps.CAPS["gfx1031"].dot2_f16, "yes")
 
     def test_no_claim_of_hardware_that_does_not_exist(self):
         """RDNA2 must never be reported as having matrix cores or fp8."""

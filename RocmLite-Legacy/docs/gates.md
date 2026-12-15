@@ -101,6 +101,16 @@ cancellation case fp32 cannot survive, and the 2:4 codec against the dense tenso
 What it proves: the arithmetic semantics of the fallback layer. What it does not: that the
 device kernels select the intended instructions, or that anything is fast.
 
+## The kernel-model gate
+
+`tests/kernel_model_check.cpp` models the fp16 kernel's staging and pairing in plain C++ and
+compares it with a reference GEMM — including a *mutation* case: the original N-wise pairing
+must fail the comparison, or the test proves nothing. It also asserts the alignment invariant
+the packed loads depend on (even padded K stride).
+
+What it proves: the algebra the kernel is supposed to perform, and that a specific historical
+defect is detectable. What it does not: that the kernel compiles, or that the GPU agrees.
+
 ## The bundle gate
 
 `dist/build_rocmlite.sh <new-dir>` is a different kind of evidence: it proves the *artifact*,

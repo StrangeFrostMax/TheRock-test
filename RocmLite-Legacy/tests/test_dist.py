@@ -127,9 +127,12 @@ class DistBundleTests(unittest.TestCase):
         self.assertEqual((self.dest / ".info/version").read_text().strip(), "10.4.0-rocmlite")
         for header in ("limits", "numeric", "sparse24", "wmma"):
             self.assertTrue((self.dest / "include/rocmlite" / f"{header}.hpp").is_file(), header)
-        sdk = json.loads((self.dest / "rocmlite/rocmlite-sdk.json").read_text())
+        sdk_text = (self.dest / "rocmlite/rocmlite-sdk.json").read_text()
+        self.assertNotIn("@PREFIX@", sdk_text, "the manifest kept a build-time token")
+        sdk = json.loads(sdk_text)
         self.assertEqual(sdk["edition"], "RocmLite")
         self.assertEqual(sdk["targets"], ["gfx1031"])
+        self.assertEqual(sdk["prefix"], str(self.dest))
 
     def test_refuses_to_overwrite_an_existing_build(self):
         again = subprocess.run(

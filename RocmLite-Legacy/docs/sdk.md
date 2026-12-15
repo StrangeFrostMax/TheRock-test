@@ -72,9 +72,9 @@ availability layer, and optimisation is the next phase.
 | --- | --- | --- |
 | MFMA GEMM (CDNA) | absent | **emulated** — VALU tiling in the hipBLASLt fallback (patch P4 + generated logic) |
 | WMMA / `rocWMMA` (RDNA3+) | absent | **emulated** — `compat/rocmlite/wmma.hpp`: same fragment/load/mma/store model over packed-fp16 VALU |
-| `v_dot2_f32_f16` fp16 dot | not asserted | **emulated** — packed FMA pairs; the dot2 allowlist is opt-in (`--with dot2`) until the assembler is probed |
-| `v_dot4_i32_i8` int8 | absent | **emulated** — `v_mad_u32_u24` byte packing (costlier than dp4a, correct) |
-| fp8 e4m3/e5m2 arithmetic | absent | **emulated** — `compat/rocmlite/numeric.hpp`: per-tensor scaled upcast to fp16, compute, scale back |
+| `v_dot2_f32_f16` fp16 dot | **present** (LLVM `Dot10` in ISA 10.3.0) | **native** — the packed fp16 kernel uses `__builtin_amdgcn_fdot2`; Tensile's own dot2 allowlist stays opt-in until its assembler path is exercised |
+| `v_dot4_u32_u8` / `v_dot4_i32_i8` int8 | **present** (`Dot7`, `Dot1` in ISA 10.3.0) | **ISA yes, kernel not written** — no int8 GEMM exists yet; an earlier claim of `v_mad_u32_u24` emulation was wrong twice over |
+| fp8 e4m3/e5m2 arithmetic | absent | **codecs + scaling implemented, GEMM NOT wired** — `numeric.hpp` converts and scales correctly, but nothing is hooked into hipBLASLt's datatype dispatch yet |
 | 2:4 structured sparsity (`hipSPARSELt`) | absent | **emulated** — `compat/rocmlite/sparse24.hpp`: keep compressed, expand into registers, dense VALU GEMM |
 | fast fp64 (CDNA-class rate) | ~1:16 of fp32 | **emulated** — `df64` two-float arithmetic (~48 significant bits), not IEEE double |
 | bf16 dot product | absent | **emulated** — bf16 stored, widened to fp32 for the MAC |
@@ -99,7 +99,7 @@ plain C++:
 | `limits.hpp` | per-arch capability macros + `has()` / `route_of()` | compiled and exercised |
 | `numeric.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, per-tensor scaling | **compiled and executed: 788 checks** |
 | `sparse24.hpp` | 2:4 compress/decompress, reference dot | **compiled and executed** (part of the same suite) |
-| `wmma.hpp` | 16x16x16 fragment/load/mma/store over VALU | **algorithm verified on the CPU: 8 checks**; device build unproven |
+| `wmma.hpp` | rocWMMA-shaped `fragment<matrix_a,16,16,16,T,layout>` over VALU | **algorithm verified on the CPU: 8 checks**; other tile shapes are a `static_assert`; device build unproven |
 
 `tests/test_numeric.py` compiles these with g++ (`-Wall -Wextra -Werror`) and runs them; the
 fp8 decoders are checked against an independent bit-field reference for all 256 codepoints,
