@@ -112,6 +112,40 @@ class TheTwoTargets(unittest.TestCase):
         self.assertIn("sdwa", plan["how"].lower())
         self.assertIn("dpp", plan["how"].lower())
 
+    def test_the_fp16_path_is_stated_per_target(self) -> None:
+        """A pair of fp16 products is exact in fp32 on every target; the instruction count is not.
+
+        gfx1031 folds a pair with one v_dot2_f32_f16; gfx900 has v_pk_fma_f16 (two multiplies and
+        an add per pair); gfx803 has nothing packed and decodes each half. Saying "we have an fp16
+        path" without saying which of those is the claim this project is trying to avoid.
+        """
+        rdna2 = arch_caps.conv_strategy("gfx1031")["fp16_path"]
+        self.assertIn("v_dot2_f32_f16", rdna2)
+        self.assertIn("rllConvKernelF16", rdna2)
+        self.assertIn("one instruction per pair", rdna2)
+
+        gcn5 = arch_caps.conv_strategy("gfx900")["fp16_path"]
+        self.assertIn("v_pk_fma_f16", gcn5)
+        self.assertIn("no dot", gcn5)
+
+        gcn4 = arch_caps.conv_strategy("gfx803")["fp16_path"]
+        self.assertIn("v_mac_f32", gcn4)
+        self.assertIn("nothing packed", gcn4)
+        self.assertNotIn("v_dot", gcn4)
+
+    def test_the_double_buffer_cost_is_stated_with_its_budget(self) -> None:
+        """The LDS line must carry the arithmetic, and the number must be conv.hpp's."""
+        header = (ROOT / "compat" / "rocmlite" / "conv.hpp").read_text()
+        self.assertIn("#define RLL_CONV_LDS_BUDGET 32768", header,
+                      "the budget the plan prints must be the one the picker enforces")
+        self.assertIn("t.bk > 16", header,
+                      "the chooser must give up the K step before the M tile")
+        for gfx in ("gfx803", "gfx1031"):
+            lds = arch_caps.conv_strategy(gfx)["lds"]
+            self.assertIn("32768", lds)
+            self.assertIn("double buffered", lds)
+            self.assertIn("bk+1", lds, "the padded stride is part of the footprint")
+
     def test_gcn5_targets_differ_from_each_other(self) -> None:
         """gfx900/gfx90c have packed fp16 and no dots; gfx906 has both. Identity is per target."""
         self.assertIn("v_pk_fma_f16", arch_caps.conv_strategy("gfx900")["how"])

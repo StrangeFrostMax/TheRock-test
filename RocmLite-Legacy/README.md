@@ -37,7 +37,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
 | `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
-| `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM, **forward + dgrad + wgrad**, **NCHW and NHWC**, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU, per-arch tile chooser | `[host-verified]` 117 checks: three direct double references, the **adjoint identity** for dgrad/wgrad, tile and int8-packing properties, mutations, ASan-clean; device kernels need `hipcc` + GPU |
+| `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM, **forward + dgrad + wgrad**, **NCHW and NHWC**, **fp16 factors**, **double-buffered LDS**, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU, per-arch tile chooser | `[host-verified]` 133 checks: three direct double references, the **adjoint identity**, the double-buffered schedule, fp16 exact-vs-decoded and bounded-vs-originals, tile and int8-packing properties, mutations, ASan-clean; device kernels need `hipcc` + GPU |
 | `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, int8/int4 KV cache, device kernel | `[host-verified]` 47 checks against a double reference; device kernel needs `hipcc` + GPU |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/wave_audit.py` | Wave-width audit: no `warpSize`, no wave intrinsics, no hardcoded lanes; capability model checked against MOAT's arch table | `[host-verified]` 7 tests, including a planted-fault self-test |
@@ -198,8 +198,9 @@ Two real defects were found by actually running it, both fixed in this round:
   `gfx900` has packed fp16 only; `gfx803` has neither, plus offset-based flat scratch and no
   system-scope atomics. `tools/arch_caps.py` encodes that, marks what it does not assert
   (`gfx1031` dot2) as unverified, and refuses to call cross-family bytecode portable.
-- **What is still unwritten is named**: a `gfx906` dot2 tile, int8 GEMM, implicit-GEMM
-  convolution on VALU (the largest item), and the gfx803 runtime bring-up.
+- **What is still unwritten is named**: a `gfx906` dot2 tile, int8 GEMM, a HIP entry point for
+  the convolution (the device kernels exist and are host-modelled; nothing submits them yet), and
+  the gfx803 runtime bring-up.
 
 ```bash
 python3 tools/edition_matrix.py                                   # coverage x target
@@ -247,7 +248,7 @@ docs/gcn4.md         gfx803/Polaris: the verified instruction set, what runs the
 docs/rocr.md         would a replacement ROCr runtime be faster? where launch time goes, what a
                      runtime can and cannot win, and the capture fix that was ours to make
 docs/conv.md         convolution without MIOpen: why implicit GEMM, the three passes, why NHWC is
-                     what makes int8 pack, the tile rules, the 117 host checks, and what gfx803
+                     what makes int8 pack, the tile rules, the double-buffered schedule, the 133 host checks, and what gfx803
                      versus gfx1031 can actually do with it
 docs/attention.md    fused attention on VALU-only targets: MHA/MQA/GQA, causal/sliding/custom
                      masks, ALiBi, decode, paged KV - all verified against a double reference

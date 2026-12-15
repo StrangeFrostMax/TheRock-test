@@ -409,24 +409,47 @@ void test_tiles() {
     ConvGemmShape g;
     rocmlite::rllConvShape(p, &g);
 
-    const ConvTile w32 = rocmlite::rllConvPickTile(32, g);
-    const ConvTile w64 = rocmlite::rllConvPickTile(64, g);
+    // Single-buffered: the wave64 M tile is 128 rows.
+    const ConvTile w32 = rocmlite::rllConvPickTile(32, g, 1);
+    const ConvTile w64 = rocmlite::rllConvPickTile(64, g, 1);
     check(w32.bm == 64, "wave32 keeps a 64-row tile (16 accumulators per lane)", w32.bm);
     check(w32.bn == 32, "the N tile follows the channel count, not the fallback's 64", w32.bn);
-    check(w64.bm == 128, "wave64 takes a 128-row tile", w64.bm);
+    check(w64.bm == 128, "wave64 takes a 128-row tile when single-buffered", w64.bm);
     check(w64.bn == 32, "a 32-channel layer trims the N tile to 32: no half-empty tile", w64.bn);
     check(w32.bk == 32, "a 288-deep reduction uses a 32-step K tile", w32.bk);
-    check(rocmlite::rllConvLdsBytes(w32) <= 32768 && rocmlite::rllConvLdsBytes(w64) <= 32768,
-          "both tiles fit half the 64 kB LDS", double(rocmlite::rllConvLdsBytes(w64)));
+    check(rocmlite::rllConvLdsBytes(w32, 1) <= 32768
+              && rocmlite::rllConvLdsBytes(w64, 1) <= 32768,
+          "both single-buffered tiles fit half the 64 kB LDS",
+          double(rocmlite::rllConvLdsBytes(w64, 1)));
+
+    // Double-buffered: the same budget now holds two copies, so the tile SHRINKS. That is the
+    // entire cost of overlapping the gather with the multiply, and it is the picker's job.
+    const ConvTile d32 = rocmlite::rllConvPickTile(32, g, 2);
+    const ConvTile d64 = rocmlite::rllConvPickTile(64, g, 2);
+    check(rocmlite::rllConvLdsBytes(d32, 2) <= 32768
+              && rocmlite::rllConvLdsBytes(d64, 2) <= 32768,
+          "both double-buffered tiles still fit half the 64 kB LDS",
+          double(rocmlite::rllConvLdsBytes(d64, 2)));
+    check(rocmlite::rllConvLdsBytes(d64, 2) == 2 * rocmlite::rllConvLdsBytes(d64, 1),
+          "double buffering costs exactly twice the staged bytes");
+    check(d64.bm <= w64.bm, "double buffering never grows the tile", d64.bm);
+    // The K step is what gives way, not the M tile: a convolution has pixels to spare and every
+    // block re-gathers its own A tile, so a smaller bm costs more traffic than a smaller bk. The
+    // first version of this chooser halved bm (128 -> 64) instead of bk (32 -> 16) here.
+    check(d64.bm == w64.bm && d64.bk <= w64.bk,
+          "on a 288-deep reduction the K step halves and the M tile is kept", d64.bk);
+    check(d32.bm == w32.bm,
+          "the M tile is untouched by double buffering when the K step can absorb the cost",
+          d32.bm);
 
     // The N tile is trimmed to the channel count: a 16-channel layer should not pay for 64.
     Conv2dParams narrow = p;
     narrow.k = 16;
     ConvGemmShape gn;
     rocmlite::rllConvShape(narrow, &gn);
-    const ConvTile tn = rocmlite::rllConvPickTile(32, gn);
+    const ConvTile tn = rocmlite::rllConvPickTile(32, gn, 2);
     check(tn.bn == 16, "a 16-channel layer trims the N tile to 16", tn.bn);
-    check(rocmlite::rllConvLdsBytes(tn) < rocmlite::rllConvLdsBytes(w32),
+    check(rocmlite::rllConvLdsBytes(tn, 2) < rocmlite::rllConvLdsBytes(d32, 2),
           "trimming the N tile shrinks the staged B tile");
 
     // Same answer for any tile: the tile is a partition, not an approximation.
@@ -699,6 +722,290 @@ void test_tiny() {
     check(std::fabs(dw[0] - 10.0f) < 1e-6, "1x1x1x1 wgrad: dw = x*dy = 10", dw[0]);
 }
 
+
+//: The double-buffered schedule, modelled on the host.
+//:
+//: The kernels stage the next K tile while multiplying the current one, in two LDS buffers. That
+//: bookkeeping -- which buffer is live, whether the last partial tile is counted once, whether a
+//: reduction shorter than one K tile works at all -- is pure logic, so it can be checked without a
+//: GPU. This is the kernel's loop, transcribed, compared against the plain accumulate.
+void test_double_buffered_schedule() {
+    struct Case {
+        Conv2dParams p;
+        const char*  label;
+    };
+    Conv2dParams a;
+    a.n = 1; a.c = 3; a.h = 7; a.w = 7; a.k = 2; a.r = 3; a.s = 3; a.pad_h = a.pad_w = 1;
+    Conv2dParams b = a;
+    b.c = 8; b.k = 3;    // k = 72: a K tile boundary that does not divide
+    Conv2dParams c = a;
+    c.r = 1; c.s = 1; c.pad_h = c.pad_w = 0; c.c = 5;  // k = 5: shorter than one K tile
+
+    const Case cases[] = {{a, "double-buffered schedule, 27-step reduction"},
+                          {b, "double-buffered schedule, 72-step reduction"},
+                          {c, "double-buffered schedule, reduction shorter than one K tile"}};
+
+    for (const Case& cs : cases) {
+        const Conv2dParams& p = cs.p;
+        ConvGemmShape g;
+        rocmlite::rllConvShape(p, &g);
+        const ConvTile t = rocmlite::rllConvPickTile(32, g, 2);
+
+        std::mt19937 rng(77);
+        auto x = random_vec(size_t(p.n) * p.c * p.h * p.w, rng);
+        auto w = random_vec(size_t(p.k) * p.c * p.r * p.s, rng);
+
+        // The plain accumulate, tile by tile, is the reference for the schedule.
+        std::vector<float> plain(size_t(p.n) * p.k * g.p * g.q, 0.0f);
+        ConvEpilogue epi;
+        rocmlite::rllConvForward(p, x.data(), w.data(), epi, plain.data());
+
+        // The kernel's schedule: two buffers, stage ahead, MAC behind.
+        std::vector<float> staged(plain.size(), 0.0f);
+        const int ldA = t.bk + 1, ldB = t.bn + 1;
+        std::vector<float> bufA[2], bufB[2];
+        for (int i = 0; i < 2; ++i) {
+            bufA[i].assign(size_t(t.bm) * ldA, 0.0f);
+            bufB[i].assign(size_t(t.bk) * ldB, 0.0f);
+        }
+        auto stage = [&](int buf, int kkBase, int mBase, int nBase, int grp) {
+            for (int mi = 0; mi < t.bm; ++mi)
+                for (int d = 0; d < t.bk; ++d) {
+                    const int kk = kkBase + d;
+                    float v = 0.0f;
+                    if (mBase + mi < g.m && kk < g.k) {
+                        int bi, pi, qi;
+                        rocmlite::rllConvPixelOf(mBase + mi, g.p, g.q, &bi, &pi, &qi);
+                        int ci, ri, si, ih, iw;
+                        rocmlite::rllConvReduction(p, kk, &ci, &ri, &si);
+                        rocmlite::rllConvTap(p, pi, qi, ri, si, &ih, &iw);
+                        const int64_t src =
+                            rocmlite::rllConvInputIndex(p, bi, grp * g.c_per_group + ci, ih, iw);
+                        if (src >= 0) v = x[src];
+                    }
+                    bufA[buf][size_t(mi) * ldA + d] = v;
+                }
+            for (int d = 0; d < t.bk; ++d)
+                for (int n = 0; n < t.bn; ++n) {
+                    const int kk = kkBase + d;
+                    float v = 0.0f;
+                    if (kk < g.k && nBase + n < g.k_per_group) {
+                        int ci, ri, si;
+                        rocmlite::rllConvReduction(p, kk, &ci, &ri, &si);
+                        v = w[filt_idx(p, grp * (p.k / p.groups) + nBase + n, ci, ri, si)];
+                    }
+                    bufB[buf][size_t(d) * ldB + n] = v;
+                }
+        };
+
+        for (int grp = 0; grp < p.groups; ++grp)
+            for (int mBase = 0; mBase < g.m; mBase += t.bm)
+                for (int nBase = 0; nBase < g.k_per_group; nBase += t.bn) {
+                    stage(0, 0, mBase, nBase, grp);
+                    int cur = 0;
+                    for (int kkBase = 0; kkBase < g.k; kkBase += t.bk) {
+                        const int next = kkBase + t.bk;
+                        if (next < g.k) stage(cur ^ 1, next, mBase, nBase, grp);
+                        for (int d = 0; d < t.bk; ++d)
+                            for (int mi = 0; mi < t.bm && mBase + mi < g.m; ++mi)
+                                for (int n = 0; n < t.bn && nBase + n < g.k_per_group; ++n) {
+                                    int bi, pi, qi;
+                                    rocmlite::rllConvPixelOf(mBase + mi, g.p, g.q, &bi, &pi, &qi);
+                                    staged[out_idx(p, g.p, g.q, bi,
+                                                   grp * (p.k / p.groups) + nBase + n, pi, qi)] +=
+                                        bufA[cur][size_t(mi) * ldA + d]
+                                        * bufB[cur][size_t(d) * ldB + n];
+                                }
+                        cur ^= 1;
+                    }
+                }
+        double worst = 0.0;
+        for (size_t i = 0; i < plain.size(); ++i)
+            worst = std::max(worst, std::fabs(double(plain[i] - staged[i])));
+        check(worst < 1e-5, cs.label, worst);
+    }
+}
+
+//: The fp16 factor path: exact against the *decoded* operands, and bounded against the originals.
+void test_f16() {
+    Conv2dParams p;
+    p.n = 1; p.c = 4; p.h = 7; p.w = 7; p.k = 6; p.r = 3; p.s = 3; p.pad_h = p.pad_w = 1;
+    ConvGemmShape g;
+    rocmlite::rllConvShape(p, &g);
+
+    std::mt19937 rng(81);
+    auto x = random_vec(size_t(p.n) * p.c * p.h * p.w, rng);
+    auto w = random_vec(size_t(p.k) * p.c * p.r * p.s, rng);
+
+    std::vector<uint16_t> x16(x.size()), w16(w.size());
+    std::vector<float> xd(x.size()), wd(w.size());
+    for (size_t i = 0; i < x.size(); ++i) {
+        x16[i] = rocmlite::float_to_fp16(x[i]);
+        xd[i] = rocmlite::fp16_to_float(x16[i]);
+    }
+    for (size_t i = 0; i < w.size(); ++i) {
+        w16[i] = rocmlite::float_to_fp16(w[i]);
+        wd[i] = rocmlite::fp16_to_float(w16[i]);
+    }
+
+    std::vector<float> y(size_t(p.n) * p.k * g.p * g.q, 0.0f);
+    ConvEpilogue epi;
+    check(rocmlite::rllConvForwardF16(p, x16.data(), w16.data(), epi, y.data()),
+          "fp16 forward runs");
+    const auto decoded_ref = ref_forward(p, xd, wd, nullptr, false);
+    // The pair sums are exact in fp32; the residue is the fp32 accumulation order the kernel
+    // uses, not the pairing, so the tolerance is fp32's, not the reference's.
+    check(max_abs_diff(decoded_ref, y) < 2e-5,
+          "fp16 factors: matches a double reference of the decoded operands to fp32 rounding",
+          max_abs_diff(decoded_ref, y));
+
+    // Against the *originals*, the error is bounded by the quantisation, not by an epsilon: each
+    // fp16 rounding is at most 2^-11 relative, so a product is off by at most about 2^-10 |x w|,
+    // and the error of a sum of products is bounded by 2^-10 * sum |x w| -- which the test computes.
+    const auto exact_ref = ref_forward(p, x, w, nullptr, false);
+    double worst_ratio = 0.0;
+    for (int b = 0; b < p.n; ++b)
+        for (int ko = 0; ko < p.k; ++ko)
+            for (int pi = 0; pi < g.p; ++pi)
+                for (int qi = 0; qi < g.q; ++qi) {
+                    double sum_abs = 0.0;
+                    for (int ci = 0; ci < p.c; ++ci)
+                        for (int ri = 0; ri < p.r; ++ri)
+                            for (int si = 0; si < p.s; ++si) {
+                                const int ih = pi * p.stride_h - p.pad_h + ri * p.dil_h;
+                                const int iw = qi * p.stride_w - p.pad_w + si * p.dil_w;
+                                if (ih < 0 || ih >= p.h || iw < 0 || iw >= p.w) continue;
+                                sum_abs += std::fabs(double(x[in_idx(p, b, ci, ih, iw)])
+                                                    * double(w[filt_idx(p, ko, ci, ri, si)]));
+                            }
+                    const double err = std::fabs(
+                        exact_ref[out_idx(p, g.p, g.q, b, ko, pi, qi)]
+                        - double(y[out_idx(p, g.p, g.q, b, ko, pi, qi)]));
+                    if (sum_abs > 1e-6) worst_ratio = std::max(worst_ratio, err / sum_abs);
+                }
+    check(worst_ratio <= std::ldexp(1.0, -10) * 1.05,
+          "fp16 factors: the error against the originals obeys the 2^-10 bound", worst_ratio);
+
+    // An odd reduction length exercises the unpaired tail.
+    Conv2dParams odd = p;
+    odd.r = odd.s = 1; odd.pad_h = odd.pad_w = 0; odd.c = 3;
+    ConvGemmShape go;
+    rocmlite::rllConvShape(odd, &go);
+    std::vector<uint16_t> xo(x.size()), wo(size_t(odd.k) * odd.c);
+    for (size_t i = 0; i < x.size(); ++i) xo[i] = x16[i];
+    for (size_t i = 0; i < wo.size(); ++i) wo[i] = rocmlite::float_to_fp16(w[i]);
+    std::vector<float> yo(size_t(odd.n) * odd.k * go.p * go.q, 0.0f);
+    check(rocmlite::rllConvForwardF16(odd, xo.data(), wo.data(), epi, yo.data()),
+          "fp16 forward handles an odd reduction length");
+    std::vector<float> xod(x.size()), wod(wo.size());
+    for (size_t i = 0; i < x.size(); ++i) xod[i] = rocmlite::fp16_to_float(xo[i]);
+    for (size_t i = 0; i < wo.size(); ++i) wod[i] = rocmlite::fp16_to_float(wo[i]);
+    check(max_abs_diff(ref_forward(odd, xod, wod, nullptr, false), yo) < 2e-5,
+          "an odd reduction length still matches the decoded reference",
+          max_abs_diff(ref_forward(odd, xod, wod, nullptr, false), yo));
+}
+
+//: The filter layout conversion, which is a caller's job only if it is not provided.
+void test_filter_conversion() {
+    Conv2dParams nchw;
+    nchw.n = 1; nchw.c = 4; nchw.h = 6; nchw.w = 6; nchw.k = 5; nchw.r = 3; nchw.s = 3;
+    nchw.pad_h = nchw.pad_w = 1;
+    Conv2dParams nhwc = nchw;
+    nhwc.layout = ConvLayout::nhwc;
+
+    std::mt19937 rng(91);
+    auto x_n = random_vec(size_t(nchw.n) * nchw.c * nchw.h * nchw.w, rng);
+    auto w_n = random_vec(size_t(nchw.k) * nchw.c * nchw.r * nchw.s, rng);
+    const std::vector<float> w_l = rocmlite::rllConvFilterNchwToNhwc(nchw, w_n.data());
+
+    ConvGemmShape g;
+    rocmlite::rllConvShape(nchw, &g);
+    std::vector<float> y_n(size_t(nchw.n) * nchw.k * g.p * g.q, 0.0f);
+    ConvEpilogue epi;
+    rocmlite::rllConvForward(nchw, x_n.data(), w_n.data(), epi, y_n.data());
+
+    // Permute the activations and the filter, then run the channel-last path.
+    std::vector<float> x_l(x_n.size());
+    for (int b = 0; b < nchw.n; ++b)
+        for (int c = 0; c < nchw.c; ++c)
+            for (int ih = 0; ih < nchw.h; ++ih)
+                for (int iw = 0; iw < nchw.w; ++iw)
+                    x_l[in_idx(nhwc, b, c, ih, iw)] = x_n[in_idx(nchw, b, c, ih, iw)];
+    std::vector<float> y_l(y_n.size(), 0.0f);
+    rocmlite::rllConvForward(nhwc, x_l.data(), w_l.data(), epi, y_l.data());
+
+    double worst = 0.0;
+    for (int b = 0; b < nchw.n; ++b)
+        for (int ko = 0; ko < nchw.k; ++ko)
+            for (int pi = 0; pi < g.p; ++pi)
+                for (int qi = 0; qi < g.q; ++qi)
+                    worst = std::max(
+                        worst, std::fabs(double(y_n[out_idx(nchw, g.p, g.q, b, ko, pi, qi)])
+                                         - double(y_l[out_idx(nhwc, g.p, g.q, b, ko, pi, qi)])));
+    check(worst < 1e-6, "the filter conversion makes the two layouts agree", worst);
+}
+
+//: The register-blocked inner loop the kernel actually runs, executed here.
+//:
+//: Everything above models the kernel's *schedule*. This checks the tile MAC itself -- the one
+//: function both the device kernel and (since it is plain scalar code) the host can call. It was
+//: previously only parsed by `device_syntax_check.cpp`, which cannot see a wrong accumulator
+//: stride or a transposed operand.
+void test_mac() {
+    const int bm = 64, bn = 32, bk = 32;
+    const int ldA = bk + 1, ldB = bn + 1;
+    const int tm = bm / 16, tn = bn / 16;
+
+    std::mt19937 rng(1234);
+    auto A = random_vec(size_t(bm) * ldA, rng);
+    auto B = random_vec(size_t(bk) * ldB, rng);
+
+    double worst = 0.0;
+    for (int lr = 0; lr < 16; ++lr)
+        for (int lc = 0; lc < 16; ++lc) {
+            float acc[8][4] = {};
+            rocmlite::rllConvMac(&acc[0][0], tm, tn, A.data(), ldA, B.data(), ldB, bk, lr, lc);
+            for (int i = 0; i < tm; ++i)
+                for (int j = 0; j < tn; ++j) {
+                    double ref = 0.0;
+                    for (int kk = 0; kk < bk; ++kk)
+                        ref += double(A[size_t(lr * tm + i) * ldA + kk])
+                               * double(B[size_t(kk) * ldB + lc * tn + j]);
+                    worst = std::max(worst, std::fabs(ref - double(acc[i][j])));
+                }
+        }
+    check(worst < 1e-5, "the register-blocked tile MAC matches a direct sum", worst);
+
+    // The fp16 pair MAC, with an *odd* K tile (5), so the unpaired tail step runs.
+    const int b16k = 5;
+    const int ldA16 = b16k + 1, ldB16 = bn + 1;
+    std::vector<uint16_t> A16(size_t(bm) * ldA16), B16(size_t(b16k) * ldB16);
+    std::vector<float> Ad(size_t(bm) * ldA16), Bd(size_t(b16k) * ldB16);
+    for (size_t i = 0; i < A16.size(); ++i) {
+        A16[i] = rocmlite::float_to_fp16(A[i % A.size()]);
+        Ad[i] = rocmlite::fp16_to_float(A16[i]);
+    }
+    for (size_t i = 0; i < B16.size(); ++i) {
+        B16[i] = rocmlite::float_to_fp16(B[i % B.size()]);
+        Bd[i] = rocmlite::fp16_to_float(B16[i]);
+    }
+    double worst16 = 0.0;
+    for (int lr = 0; lr < 16; ++lr)
+        for (int lc = 0; lc < 16; ++lc) {
+            float acc[8][4] = {};
+            rocmlite::rllConvMacF16(&acc[0][0], tm, tn, A16.data(), ldA16, B16.data(), ldB16,
+                                    b16k, lr, lc);
+            for (int i = 0; i < tm; ++i)
+                for (int j = 0; j < tn; ++j) {
+                    double ref = 0.0;
+                    for (int kk = 0; kk < b16k; ++kk)
+                        ref += double(Ad[size_t(lr * tm + i) * ldA16 + kk])
+                               * double(Bd[size_t(kk) * ldB16 + lc * tn + j]);
+                    worst16 = std::max(worst16, std::fabs(ref - double(acc[i][j])));
+                }
+        }
+    check(worst16 < 1e-5, "the fp16 pair MAC matches a direct sum, odd K tile included", worst16);
+}
 }  // namespace
 
 int main() {
@@ -707,6 +1014,10 @@ int main() {
     test_nhwc();
     test_int8_packing();
     test_tiles();
+    test_double_buffered_schedule();
+    test_f16();
+    test_filter_conversion();
+    test_mac();
     test_backward_reference();
     test_backward();
     test_mutations();

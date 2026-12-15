@@ -130,6 +130,73 @@ inline uint8_t float_to_fp8_e5m2(float x) noexcept {
     return static_cast<uint8_t>(sign_bit | code);
 }
 
+// --------------------------------------------------------------------------- fp16
+//
+// The card stores fp16 everywhere and, on gfx803, computes fp16 nowhere: there is no packed
+// fp16 arithmetic on that part, so a stored half has to become an fp32 value before it can be
+// multiplied. These two are that conversion, written once and used by both the host tests and the
+// kernel, so the fallback path and its reference agree by construction.
+
+inline float fp16_to_float(uint16_t v) noexcept {
+    const uint32_t sign = static_cast<uint32_t>(v & 0x8000u) << 16;
+    uint32_t exp = (v >> 10) & 0x1Fu;
+    uint32_t mant = v & 0x3FFu;
+    uint32_t bits;
+    if (exp == 0) {
+        if (mant == 0) {
+            bits = sign;                                    // +-0
+        } else {
+            // subnormal half -> normal float: normalise by shifting until the implicit bit appears.
+            int shift = 0;
+            while ((mant & 0x400u) == 0) {
+                mant <<= 1;
+                ++shift;
+            }
+            mant &= 0x3FFu;
+            const uint32_t e = static_cast<uint32_t>(127 - 15 - shift + 1);
+            bits = sign | (e << 23) | (mant << 13);
+        }
+    } else if (exp == 31) {
+        bits = sign | 0x7F800000u | (mant << 13);           // inf / nan
+    } else {
+        bits = sign | ((exp + (127 - 15)) << 23) | (mant << 13);
+    }
+    float f;
+    static_assert(sizeof(f) == sizeof(bits), "float must be 32-bit");
+    __builtin_memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+inline uint16_t float_to_fp16(float f) noexcept {
+    uint32_t bits;
+    __builtin_memcpy(&bits, &f, sizeof(bits));
+    const uint16_t sign = static_cast<uint16_t>((bits >> 16) & 0x8000u);
+    const uint32_t absbits = bits & 0x7FFFFFFFu;
+
+    if (absbits >= 0x7F800000u) {                            // inf or nan
+        return static_cast<uint16_t>(sign | 0x7C00u | ((absbits > 0x7F800000u) ? 0x200u : 0u));
+    }
+    if (absbits < 0x38800000u) {                             // below the smallest normal half
+        // Subnormal half = value / 2^-24 as an integer, so shift the fp32 significand into place
+        // and round to nearest, ties to even. The rounding can carry into 0x400, which *is* the
+        // smallest normal half and encodes correctly.
+        const uint32_t mant = 0x800000u | (absbits & 0x7FFFFFu);
+        const int shift = 126 - static_cast<int>(absbits >> 23);   // >= 1 in this branch
+        if (shift > 24) return sign;                             // below half a subnormal step
+        uint32_t q = mant >> shift;
+        const uint32_t rem = mant & ((1u << shift) - 1u);
+        const uint32_t half = 1u << (shift - 1);
+        if (rem > half || (rem == half && (q & 1u))) ++q;
+        return static_cast<uint16_t>(sign | (q > 0x3FFu ? 0x3FFu : q));
+    }
+    uint32_t out = (absbits - 0x38000000u) >> 13;            // rebias exponent, drop mantissa
+    const uint32_t rem = absbits & 0x1FFFu;
+    if (rem > 0x1000u || (rem == 0x1000u && (out & 1u))) ++out;   // round to nearest, ties to even
+    return static_cast<uint16_t>(sign | out);
+}
+
+inline float fp16_max() noexcept { return 65504.0f; }
+
 // --------------------------------------------------------------------------- bf16
 
 inline float bf16_to_float(uint16_t v) noexcept {

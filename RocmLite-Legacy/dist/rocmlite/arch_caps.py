@@ -418,12 +418,48 @@ def conv_strategy(gfx: str) -> Dict[str, str]:
         else "no v_dot4 at all, so packing is moot: four scalar multiplies per tap"
     )
 
+    # The fp16 factor path, stated as the code that exists rather than as an intention. A pair of
+    # fp16 products is exact in fp32 either way, so *what* gets computed does not vary between
+    # targets -- how many instructions it takes does.
+    if c.dot2_f16 == "yes":
+        fp16_path = (
+            "v_dot2_f32_f16: rllConvKernelF16 stages halves and folds two reduction steps per "
+            "instruction (rllConvDot2F16 is that arithmetic on the host, rllFdot2 in the runtime "
+            "emits it); one instruction per pair of taps"
+        )
+    elif c.dot2_f16 == "unverified":
+        fp16_path = (
+            "no dot for fp16 is claimed on this part: halves feed v_pk_fma_f16 (or two scalar "
+            "multiplies), and the pair sums separately into the fp32 accumulator"
+        )
+    elif c.packed_f16:
+        fp16_path = (
+            "v_pk_fma_f16 packs two halves per VGPR, but there is no dot: a pair of taps costs "
+            "two multiply-adds and one add, and the LDS stage is half the fp32 size"
+        )
+    else:
+        fp16_path = (
+            "nothing packed: each half is decoded and multiplied by v_mac_f32, so fp16 factors buy "
+            "half the LDS footprint and half the bytes gathered, and save nothing in the multiply"
+        )
+
+    # The schedule both targets share: two staged K tiles, alternating, so the gather of the next
+    # tile overlaps the multiply of the current one. The price is LDS, and this is where it shows.
+    lds = (
+        "double buffered: 2 x (bm*(bk+1) + bk*(bn+1)) floats against a 32768-byte budget (half of "
+        "the 64 kB per CU, so two blocks stay resident); the chooser gives up the K step first "
+        "(bk 32 -> 16) because every block re-gathers its own A tile and a smaller bm costs more "
+        "traffic than a smaller bk"
+    )
+
     return {
         "verdict": "implicit GEMM on VALU"
                    + (", int8-capable" if c.dot4_i8 else ", fp32/fp16 only"),
         "how": "; ".join(inner + notes),
         "inner_product": inner[0],
         "int8_packing": packing,
+        "fp16_path": fp16_path,
+        "lds": lds,
         "layouts": "NCHW (KCRS) and NHWC (KRSC)",
         "passes": "forward, dgrad (transposed gather) and wgrad (channel-major reduction)",
         "family": c.family,
@@ -579,6 +615,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"  int8 packing: {plan['int8_packing']}")
         print(f"  layouts     : {plan['layouts']}")
         print(f"  passes      : {plan['passes']}")
+        print(f"  fp16 path   : {plan['fp16_path']}")
+        print(f"  lds         : {plan['lds']}")
         print(f"  matrix cores: {plan['matrix_cores']}")
         return 0
 
