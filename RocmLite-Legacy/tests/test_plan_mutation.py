@@ -74,6 +74,9 @@ class PlanMutationTests(unittest.TestCase):
         compat.mkdir(parents=True, exist_ok=True)
         (compat / "conv.hpp").write_text(conv_text)
         shutil.copy2(COMPAT / "rocmlite" / "numeric.hpp", compat / "numeric.hpp")
+        # the shim every header reaches for: `numeric.hpp` includes it, so a copy of one header
+        # outside its directory needs a copy of this too
+        shutil.copy2(COMPAT / "rocmlite" / "portable.hpp", compat / "portable.hpp")
         binary = self.work / "plan_check"
         build = subprocess.run(
             [compiler(), "-std=c++17", "-O2", f"-I{self.work / 'compat'}",

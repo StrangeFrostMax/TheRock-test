@@ -56,6 +56,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "portable.hpp"
+
 #include "packed_int.hpp"
 
 #if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
@@ -91,15 +93,22 @@ struct piBlockQ8_0
 /// The 4-bit layout the primitive wants: eight consecutive weights per 32-bit word, low field
 /// first, two's complement in four bits (`0xF` is -1, not 15) -- the same contract `packed_int.hpp`
 /// states for every packed field it defines.
-struct
-#if defined(__GNUC__) || defined(__clang__)
-    __attribute__((packed))
+// `#pragma pack` rather than `__attribute__((packed))`: MSVC has the pragma and not the attribute,
+// and the size is contractual -- a repacked block is 18 bytes or the traffic argument is wrong.
+#if defined(_MSC_VER)
+#pragma pack(push, 1)
 #endif
-    piBlockI4_32
+struct piBlockI4_32
 {
     uint16_t d;
     uint32_t qs[PG_QK / 8];
-};
+}
+#if defined(_MSC_VER)
+;
+#pragma pack(pop)
+#else
+__attribute__((packed));
+#endif
 
 static_assert(sizeof(piBlockQ4_0) == 18, "block_q4_0 is 2 + 16 bytes");
 static_assert(sizeof(piBlockQ8_0) == 34, "block_q8_0 is 2 + 32 bytes");
@@ -300,14 +309,17 @@ ROCMLITE_PG_DEVICE int piDotBlockQ4_0Q8_0(const piBlockQ4_0& w, const piBlockQ8_
     return acc;
 }
 
-/// One 32-element block in the repacked layout: four `pi_dot_i4x8_i8x8`, eight products each, no
-/// unpacking at all. The same integer result as `piDotBlockQ4_0Q8_0`, reached in half the
-/// instructions, which the check asserts rather than asserts-by-comment.
+/// One 32-element block in the repacked layout: four `pi_dot_i4x8_i8x8_best`, eight products each.
+/// On gfx803 that is four eight-mad sequences with no unpacking in the loop -- which is the whole
+/// point of the load-time repack. On gfx1031 the same call becomes four widenings and eight
+/// `v_dot4_i32_i8`: fewer instructions, more of them unpacking. Same integer result either way, and
+/// both paths are asserted equal in `tests/packed_int_check.cpp`.
 ROCMLITE_PG_DEVICE int piDotBlockI4_32Q8_0(const piBlockI4_32& w, const piBlockQ8_0& a)
 {
     int acc = 0;
     for(int j = 0; j < 4; ++j)
-        acc = pi_dot_i4x8_i8x8(w.qs[j], pgLoad32(a.qs + 8 * j), pgLoad32(a.qs + 8 * j + 4), acc);
+        acc = pi_dot_i4x8_i8x8_best(w.qs[j], pgLoad32(a.qs + 8 * j), pgLoad32(a.qs + 8 * j + 4),
+                                    acc);
     return acc;
 }
 

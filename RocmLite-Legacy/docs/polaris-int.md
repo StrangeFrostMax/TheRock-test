@@ -28,8 +28,10 @@ From LLVM `GCNFeatures.td` (`FeatureISAVersion8_0_3` is `FeatureVolcanicIslands`
 | wavefront | 64 only, 10 waves per CU | cooperate across 64 lanes; RDNA2's wave32 tricks do not transfer |
 
 The two that matter most: **no dot, and a popcount.** Everything below follows from that pair.
+The other card in this edition is the counterpart question — it has the dot instructions and the
+wrong wave width — and its bookkeeping is in `docs/navi22.md`.
 
-The header is fourteen functions in all, and every one of them is in the ledger
+The header is seventeen functions in all, and every one of them is in the ledger
 (`tools/arch_caps.py`'s `INT_PRIMITIVES`, printed by `arch_caps.py --target gfx803`):
 
 | group | functions |
@@ -37,7 +39,8 @@ The header is fourteen functions in all, and every one of them is in the ledger
 | accumulation | `pi_wrap_add_i32` (modulo 2^32; nothing here saturates) |
 | binary | `pi_popcount32`, `pi_xnor32`, `pi_binary_dot32`, `pi_and_popcount32`, `pi_binary_dot_row` |
 | 2-bit | `pi_unpack_i2x16`, `pi_dot_i2x16` |
-| 4-bit | `pi_unpack_i4x8`, `pi_dot_i4x8` |
+| 4-bit | `pi_unpack_i4x8`, `pi_dot_i4x8`, `pi_unpack_i4x8_to_bytes` |
+| mixed | `pi_dot_i4x8_i8x8`, `pi_dot_i4x8_i8x8_best` (the guarded entry point) |
 | 8-bit | `pi_dot_i8x4`, `pi_dot_i8x4_best` (the guarded entry point) |
 | distance | `pi_sad_u8x4`, `pi_sad_row` |
 
@@ -48,14 +51,17 @@ The header is fourteen functions in all, and every one of them is in the ledger
 | `pi_binary_dot32` | Σ over 32 positions of ±1·±1, from `xnor` + popcount | native (`v_bcnt_u32_b32`) | **32** |
 | `pi_dot_i2x16` | 16 two-bit weights × 16 two-bit activations | 16 × `v_mad_i32_i24` | 16 |
 | `pi_dot_i4x8` | 8 four-bit products, unpack-first to int8 | 8 × `v_mad_i32_i24` | 8 |
-| `pi_dot_i4x8_i8x8` | 8 four-bit weights × 8 int8 activations | 8 × `v_mad_i32_i24`, and the same on the 6700 XT | 8 |
+| `pi_dot_i4x8_i8x8` | 8 four-bit weights × 8 int8 activations | 8 × `v_mad_i32_i24` | 8 |
+| `pi_dot_i4x8_i8x8_best` | the same function, choosing per card | 2 × `v_dot4_i32_i8` after widening the nibbles (gfx1031); 8 × `v_mad_i32_i24` (gfx803) | 8 |
 | `pi_dot_i8x4` | 4 int8 products — the function `v_dot4_i32_i8` computes | 4 × `v_mul_i32_i24` + 3 adds | 4 |
 | `pi_sad_u8x4` | Σ|a−b| over four bytes | native (`v_sad_u8`) | — (a distance) |
 
-`pi_dot_i4x8_i8x8` is the one primitive no dot instruction on either card computes: mixed 4-bit by
-int8 is what a quantised matvec needs, and both cards pay eight multiplies for it. That is the
-sense in which the 580's *matvec* is not slower than the 6700 XT's — the 6700 XT's advantage shows
-up in fp16 and int8 GEMV, not in 4-bit-weight matvec.
+`pi_dot_i4x8_i8x8` is the one primitive no dot instruction computes directly: mixed 4-bit by int8
+is what a quantised matvec needs. On the 580 it is eight multiplies and there is nothing to switch
+to. On the 6700 XT it is *reachable through* the dot instruction — widen the nibbles to bytes, then
+two `v_dot4_i32_i8` — which is why the entry point is `_best` and why the widening costs roughly
+what the instruction saves. Whether it is worth taking is a cycle count nobody here has, so
+`docs/navi22.md` lists it as a measurement rather than claiming it as a win.
 
 Read that table as a bandwidth argument, because that is what it is on this part. A dot4 part gets
 4 products per instruction *and* 4 values per dword. The 580 gets 4 products per instruction *from

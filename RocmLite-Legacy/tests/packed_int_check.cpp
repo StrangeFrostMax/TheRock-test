@@ -18,6 +18,33 @@
 //   g++ -std=c++17 -O2 -I compat -I runtime tests/packed_int_check.cpp -o /tmp/packed_int_check
 //   ROCMLITE_CHECK_NAMES=1 /tmp/packed_int_check
 
+// The dot-instruction path is only compiled when the builtin is visible, so this file decides
+// which one it is exercising: with `ROCMLITE_CHECK_WITH_DOT4` it defines the builtin macro to an
+// independent implementation of the same function and asserts the two branches agree, which is the
+// only way to run a branch that a gfx803 build never compiles.
+#ifdef ROCMLITE_CHECK_WITH_DOT4
+// An independent four-product dot, written from the definition rather than from the shipped code.
+static int rocmlite_ref_sdot4(unsigned a, unsigned b, int acc)
+{
+    int sum = acc;
+    for(int i = 0; i < 4; ++i)
+    {
+        const int ai = static_cast<signed char>((a >> (8 * i)) & 0xFFu);
+        const int bi = static_cast<signed char>((b >> (8 * i)) & 0xFFu);
+        sum += ai * bi;
+    }
+    return sum;
+}
+#define __builtin_amdgcn_sdot4(a, b, c, d) rocmlite_ref_sdot4(static_cast<unsigned>(a), \
+                                                              static_cast<unsigned>(b), c)
+// The header's guard is `__has_builtin`, which cannot see a macro definition, so the guard is set
+// directly -- this is the same value a gfx1031 build would arrive at.
+#define ROCMLITE_PI_HAS_DOT4_BUILTIN 1
+#define ROCMLITE_CHECK_EXPECT_DOT4 1
+#else
+#define ROCMLITE_CHECK_EXPECT_DOT4 0
+#endif
+
 #include <rocmlite/packed_int.hpp>
 
 #include "dot_scalar.hpp"
@@ -155,6 +182,79 @@ int wrong_i4_dot_swapped(unsigned a, unsigned b, int acc)
         sum += av * bv;
     }
     return wrap(sum, acc);
+}
+
+// --------------------------------------------------------------------------- mixed 4-bit x int8
+
+/// The mixed dot has two sequences behind one name, and the second is only compiled on a part that
+/// has `v_dot4_i32_i8`. The dot path is exercised here by defining the builtin macro *before* the
+/// header is included (see the top of this file), so both branches run on this machine and the
+/// equivalence is a fact rather than an intention: on a real gfx1031 the compiler defines that
+/// macro, and on gfx803 neither branch is reachable.
+void mixed()
+{
+    // Widening is a rebase and a sign extension: nibble 8 is -8, not 8.
+    // 0xF0E1D2C3 has nibbles 3, C, 2, D, 1, E, 0, F from the low end, i.e. the values
+    // 3, -4, 2, -3, 1, -2, 0, -1 -- every one of them signed, which is what the widening must keep.
+    signed char nib[8];
+    rocmlite::pi_unpack_i4x8(0xF0E1D2C3u, nib);
+    check("nibbles widen to bytes with their sign intact",
+          nib[0] == 3 && nib[1] == -4 && nib[3] == -3 && nib[7] == -1);
+    unsigned lo = 0;
+    unsigned hi = 0;
+    rocmlite::pi_unpack_i4x8_to_bytes(0xF0E1D2C3u, &lo, &hi);
+    check("the widened halves are eight int8 values in two dwords",
+          static_cast<signed char>(lo & 0xFF) == 3
+              && static_cast<signed char>((lo >> 8) & 0xFF) == -4
+              && static_cast<signed char>((lo >> 24) & 0xFF) == -3
+              && static_cast<signed char>((hi >> 24) & 0xFF) == -1);
+
+    std::mt19937 rng(0x4D58u);
+    int ref_mismatch = 0;
+    int best_mismatch = 0;
+    int w_mismatch = 0;
+    for(int i = 0; i < 400; ++i)
+    {
+        const unsigned w = rng();
+        const unsigned a_lo = rng();
+        const unsigned a_hi = rng();
+        const int acc = static_cast<int>(rng() % 1000) - 500;
+
+        signed char wv[8];
+        rocmlite::pi_unpack_i4x8(w, wv);
+        long long want = acc;
+        for(int k = 0; k < 4; ++k)
+        {
+            want += static_cast<long long>(wv[k])
+                    * static_cast<signed char>((a_lo >> (8 * k)) & 0xFFu);
+            want += static_cast<long long>(wv[4 + k])
+                    * static_cast<signed char>((a_hi >> (8 * k)) & 0xFFu);
+        }
+        const int wrapped = static_cast<int>(static_cast<uint32_t>(want));
+        const int mad = rocmlite::pi_dot_i4x8_i8x8(w, a_lo, a_hi, acc);
+        const int best = rocmlite::pi_dot_i4x8_i8x8_best(w, a_lo, a_hi, acc);
+        if(mad != wrapped)
+            ++ref_mismatch;
+        if(best != mad)
+            ++best_mismatch;
+
+        // ...and the widening itself agrees with the nibbles it came from.
+        unsigned l2 = 0;
+        unsigned h2 = 0;
+        rocmlite::pi_unpack_i4x8_to_bytes(w, &l2, &h2);
+        for(int k = 0; k < 4; ++k)
+        {
+            if(static_cast<signed char>((l2 >> (8 * k)) & 0xFFu) != wv[k]
+               || static_cast<signed char>((h2 >> (8 * k)) & 0xFFu) != wv[4 + k])
+                ++w_mismatch;
+        }
+    }
+    check("the mixed 4-bit dot matches the 64-bit reference", ref_mismatch == 0, ref_mismatch);
+    check("the dot-instruction path equals the multiply path", best_mismatch == 0, best_mismatch);
+    check("widening to bytes preserves every nibble's value", w_mismatch == 0, w_mismatch);
+    check("the dot path is the one the guard says it is",
+          ROCMLITE_PI_HAS_DOT4_BUILTIN == ROCMLITE_CHECK_EXPECT_DOT4,
+          ROCMLITE_PI_HAS_DOT4_BUILTIN);
 }
 
 // --------------------------------------------------------------------------- checks
@@ -354,6 +454,7 @@ int main()
     two_bit(rng);
     four_bit(rng);
     eight_bit(rng);
+    mixed();
     distance(rng);
 
     std::printf("%s: %d checks, %d failures\n", failures ? "FAILED" : "PASSED", checks, failures);

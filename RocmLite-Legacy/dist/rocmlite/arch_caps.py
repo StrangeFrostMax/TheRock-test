@@ -552,6 +552,17 @@ INT_PRIMITIVES: Dict[str, Dict[str, object]] = {
         "note": "4-bit weights against int8 activations: no dot instruction computes this on "
                 "either card, so it is the one primitive whose cost does not differ between them",
     },
+    "pi_unpack_i4x8_to_bytes": {
+        "native": ("v_bfe_i32 + shifts/ORs, or SDWA in place", 0),
+        "note": "the widening the dot path needs: eight nibbles to eight bytes in two dwords",
+    },
+    "pi_dot_i4x8_i8x8_best": {
+        "cap": "dot4_i8",
+        "native": ("2 x v_dot4_i32_i8 after widening the nibbles to bytes", 8),
+        "substitute": "8 x v_mad_i32_i24, no widening",
+        "note": "the card-dependent choice for the 4-bit-by-int8 dot; both paths asserted equal, "
+                "and which is faster is unmeasured",
+    },
     "pi_dot_i8x4": {
         "cap": "dot4_i8",
         "native": ("v_dot4_i32_i8", 4),

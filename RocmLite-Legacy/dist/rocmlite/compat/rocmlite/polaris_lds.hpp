@@ -38,7 +38,7 @@
 
 #include <cstdint>
 
-#include "polaris_gemv.hpp"
+#include "polaris_gemv.hpp"   // pulls in portable.hpp
 
 namespace rocmlite {
 

@@ -18,6 +18,7 @@ structs rather than against a comment.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -318,6 +319,109 @@ int main() { return 0; }
         for name in ("piGemvRowQ4_0", "piRepackQ4_0ToI4_32", "piSadRowQ8", "piQuantiseRowQ8_0",
                      "piGemmTileQ4_0", "piWaveReduceWave", "piLdsConflictDegree"):
             self.assertIn(name, text, f"docs/polaris-int.md does not mention {name}")
+
+    def test_the_portable_shim_covers_every_builtin_the_headers_use(self) -> None:
+        """The Windows claim is only as good as this: every GCC/Clang builtin the headers use is
+        mapped by `compat/rocmlite/portable.hpp`.
+
+        Nobody here has an MSVC. What *can* be checked is the thing that would silently break a
+        Windows build months from now -- a fourth `__builtin_*` appearing in a header that the shim
+        has never heard of. That is a source property, so it is checked by reading the sources, and
+        the synthetic case at the end proves the reading can fail.
+        """
+        shim = (COMPAT / "rocmlite" / "portable.hpp").read_text(encoding="utf-8")
+        used = set()
+        for root in (COMPAT, RUNTIME):
+            for path in sorted(root.rglob("*.hpp")):
+                text = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines()
+                                 if not line.strip().startswith("//"))
+                used.update(re.findall(r"__builtin_([a-z0-9_]+)\s*\(", text))
+        # The device builtins are the compiler's business, not the shim's: they only exist under
+        # hipcc, on the branch that never sees a host compiler.
+        host_builtins = {name for name in used if not name.startswith("amdgcn")}
+        self.assertIn("memcpy", host_builtins)
+        missing = sorted(name for name in host_builtins if f"__builtin_{name}" not in shim)
+        self.assertEqual(missing, [], f"portable.hpp does not map these: {missing}")
+
+        # ...and the reading can fail: a name the shim does not have must be reported.
+        synthetic = "__builtin_clz(x); __builtin_memcpy(&a, &b, 4);"
+        found = set(re.findall(r"__builtin_([a-z0-9_]+)\s*\(", synthetic))
+        self.assertTrue([n for n in found if f"__builtin_{n}" not in shim],
+                        "the shim check cannot fail, which makes it worthless")
+
+        # Every header that uses a builtin must reach the shim, or the mapping is dead code.
+        for path in sorted(COMPAT.rglob("*.hpp")):
+            text = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines()
+                             if not line.strip().startswith("//"))
+            uses = [n for n in re.findall(r"__builtin_([a-z0-9_]+)\s*\(", text)
+                    if not n.startswith("amdgcn")]
+            if not uses:
+                continue
+            maps_itself = all(f"#define __builtin_{n}" in text for n in uses)
+            self.assertTrue("portable.hpp" in text or path.name == "portable.hpp"
+                            or '#include "polaris_gemv.hpp"' in text or maps_itself,
+                            f"{path.name} uses {sorted(set(uses))} and neither includes "
+                            "portable.hpp nor maps them")
+
+    def test_the_readme_counts_match_the_suites(self) -> None:
+        """The README quotes check counts. A quote that drifts is a lie that reads as diligence.
+
+        The counts are the ones printed by the check programs, which the test run already executes;
+        here they are compared against what the README claims, so bumping a suite means bumping the
+        sentence that advertises it.
+        """
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for suite, count in (("packed_int_check", 35), ("polaris_gemv_check", 211),
+                             ("polaris_tile_check", 1280), ("polaris_lds_check", 271)):
+            self.assertRegex(readme, rf"{count} checks",
+                             f"README.md never claims the {suite} count ({count})")
+
+        # ...and the total. This is deliberately a chore: adding a test means editing the sentence
+        # that advertises the suite, because a README that quotes a stale count reads as diligence
+        # while being wrong.
+        self.assertIn(str(self.offline_test_count()), readme,
+                      "README.md does not quote the offline test count")
+        for card in ("RX 6700 XT", "RX 580", "Linux", "Windows"):
+            self.assertIn(card, readme, f"README.md does not name {card}")
+
+    @staticmethod
+    def offline_test_count() -> int:
+        """The number of tests in this directory, counted rather than remembered."""
+        import unittest as _unittest
+        suite = _unittest.defaultTestLoader.discover(str(HERE), top_level_dir=str(HERE))
+        return suite.countTestCases()
+
+    def test_the_6700_xt_page_agrees_with_the_ledger(self) -> None:
+        """The other card's page must not drift from the ledger either.
+
+        `docs/navi22.md` describes what the 6700 XT has and what the same primitives compile to
+        there. Three things are checked: every native form the ledger claims for gfx1031 is named on
+        the page, the page does not claim bf16 (this part has no bf16 dot -- that is Dot9, later),
+        and the page says plainly that the wave64 matvec is not this card's shape rather than
+        implying the two cards share a kernel body.
+        """
+        page = (ROOT / "docs" / "navi22.md").read_text(encoding="utf-8")
+        # The instruction names, not the prose around them: a page may phrase the form however it
+        # likes, but it cannot omit the instruction the ledger says gfx1031 has.
+        instructions = set()
+        for entry in arch_caps.INT_PRIMITIVES.values():
+            if entry.get("cap") and entry.get("native"):
+                form, _ = entry["native"]
+                instructions.update(re.findall(r"v_[a-z0-9_]+", form))
+        self.assertTrue(instructions, "the ledger claims no native form for gfx1031")
+        for instruction in sorted(instructions):
+            self.assertIn(instruction, page,
+                          f"docs/navi22.md does not name {instruction}, which gfx1031 has")
+
+        self.assertIn("absent", page)                     # the things it does not have
+        self.assertIn("bf16", page)
+        self.assertIn("Dot9", page, "the bf16 dot is attributed to the wrong feature")
+        self.assertIn("wave32 matvec", page,
+                      "the page must say a wave32 matvec is not written")
+
+        # ...and the 580 page points at this one, so the pair is navigable.
+        polaris = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
+        self.assertIn("navi22.md", polaris)
 
     def test_the_doc_names_every_primitive(self) -> None:
         doc = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")

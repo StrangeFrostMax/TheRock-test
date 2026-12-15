@@ -33,6 +33,10 @@ SDWA, `v_mad_i32_i24`, `v_sad_u8`). See `docs/polaris-int.md`: on the 580 a popc
 32 binary products per instruction, which is eight times an int8 quad *and* eight times the
 packing density, and it is the one place the 580 beats a dot part at anything.
 
+Per-card bookkeeping lives in two pages rather than one: `docs/polaris-int.md` for the 580 and
+`docs/navi22.md` for the 6700 XT. They are separate because the two cards differ in *what the
+arithmetic is*, not in its shape, and one page covering both would have to hedge every sentence.
+
 What "the latest methods" means here, concretely, given that neither card has a matrix core:
 
 1. **implicit-GEMM convolution over the VALU pipeline** -- implemented, executed on the host

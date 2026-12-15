@@ -128,6 +128,9 @@ class WaveTableTests(unittest.TestCase):
         compat_mut.mkdir(parents=True)
         (compat_mut / "conv.hpp").write_text(mutant)
         shutil.copy2(COMPAT / "rocmlite" / "numeric.hpp", compat_mut / "numeric.hpp")
+        # the shim every header reaches for: `numeric.hpp` includes it, so a copy of one header
+        # outside its directory needs a copy of this too
+        shutil.copy2(COMPAT / "rocmlite" / "portable.hpp", compat_mut / "portable.hpp")
 
         binary = build(self.work / "compat", self.work)
         got = parse(binary, ["gfx803", "gfx900", "gfx906", "gfx90c", "gfx1031"])

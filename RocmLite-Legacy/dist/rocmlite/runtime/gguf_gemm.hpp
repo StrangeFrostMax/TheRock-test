@@ -54,6 +54,17 @@
 #include <cstddef>
 #include <cstdint>
 
+// `__builtin_memcpy` is a GCC/Clang builtin; MSVC has `memcpy` and not the builtin. This header is
+// copied on its own by several tests (and by anyone vendoring it), so the two lines live here rather
+// than in an include that only resolves inside this tree. `compat/rocmlite/portable.hpp` does the
+// same job for the compat headers, where the wider set of builtins is used.
+#if defined(_MSC_VER) || defined(ROCMLITE_FORCE_PORTABLE_BUILTINS)
+#include <cstring>
+#ifndef __builtin_memcpy
+#define __builtin_memcpy std::memcpy
+#endif
+#endif
+
 #include "dot_scalar.hpp"
 
 #if defined(__HIPCC__) || defined(__HIP_PLATFORM_AMD__)
