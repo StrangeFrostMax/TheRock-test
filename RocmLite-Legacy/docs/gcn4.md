@@ -106,3 +106,12 @@ int8 fast path that cannot beat fp32, or porting rocBLAS's Tensile logic to Pola
 | per-component gfx803 support | `tools/edition_matrix.py`, key `"gfx803"` |
 | "no width assumptions in the kernels" | `tools/wave_audit.py`, `tests/test_wave_audit.py` |
 | the assertions that keep all of the above true | `tests/test_gcn4.py` |
+
+## Convolution: there is no MIOpen, so there is a kernel
+
+MIOpen's GPU databases start at gfx900, so gfx803 has no library convolution at 10.4 -- the same
+hole gfx1031 has, for a different reason. `compat/rocmlite/conv.hpp` fills it with an implicit
+GEMM over the GEMM fallback's tiling, and `tools/arch_caps.py --target gfx803 --conv` states what
+this part can do with it: **scalar `v_mac_f32`, no `v_dot4`, no packed fp16, no `v_dot2`** -- the
+gather's bytes go through SDWA, the cross-lane sums through DPP, and a 64-wide wave covers two
+output rows of a 64-row tile. `docs/conv.md` has the full table and the 58 host checks behind it.

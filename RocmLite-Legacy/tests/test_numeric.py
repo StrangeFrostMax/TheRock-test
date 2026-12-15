@@ -27,6 +27,8 @@ CASES = (
     ("kernel_model_check.cpp", ["-I", str(ROOT / "runtime")], "fp16 dot2 and int8/int4 dot models, with mutation checks"),
     ("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"],
      "every attention variant against a double-precision reference"),
+    ("conv_check.cpp", ["-DROCMLITE_CONV_HOST"],
+     "implicit-GEMM convolution (no MIOpen) against a direct double reference, with mutations"),
 )
 
 
@@ -106,6 +108,47 @@ class FallbackCompileTests(unittest.TestCase):
         ]
         missing = [r for r in required if not any(r in n for n in names)]
         self.assertEqual(missing, [], f"capabilities with no executing check: {missing}")
+
+    def test_every_documented_convolution_capability_has_a_named_check(self):
+        """Same rule as the attention suite: a count is not a list (docs/gates.md)."""
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "check"
+            cmd = [compiler(), "-std=c++17", "-O2", f"-I{COMPAT}", "-DROCMLITE_CONV_HOST",
+                   str(HERE / "conv_check.cpp"), "-o", str(binary)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True,
+                                 env={**os.environ, "ROCMLITE_CHECK_NAMES": "1"})
+        names = {line[len("CHECK "):] for line in run.stdout.splitlines()
+                 if line.startswith("CHECK ")}
+        required = [
+            "1x1 convolution", "3x3 pad 1", "3x3 stride 2", "3x3 dilation 2",
+            "non-square 3x5 filter", "1x7 filter", "7x1 filter", "groups = 2", "depthwise",
+            "batch 2", "bias is added per output channel", "ReLU", "padding is zero",
+            "int8 conv", "mutation: a transposed filter", "mutation: a clamped border",
+            "mutation: ignoring dilation", "mutation: mis-assigning the bias",
+        ]
+        missing = [r for r in required if not any(r in n for n in names)]
+        self.assertEqual(missing, [], f"capabilities with no executing check: {missing}")
+
+    def test_convolution_is_clean_under_sanitizers(self):
+        """The gather reads caller memory at computed offsets: ASan is the only thing that sees
+        an off-by-one in the index arithmetic, since a wrong pixel still produces a number."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "check"
+            cmd = [compiler(), "-std=c++17", "-O1", "-g", "-fsanitize=address,undefined",
+                   f"-I{COMPAT}", "-DROCMLITE_CONV_HOST", str(HERE / "conv_check.cpp"), "-o",
+                   str(binary)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
+            if build.returncode != 0:
+                self.skipTest("compiler does not support -fsanitize=address,undefined")
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("PASSED", run.stdout)
+            self.assertNotIn("runtime error", run.stderr)
 
     def test_attention_survives_every_contraction_setting(self):
         """FMA contraction is a build flag, not a property of our source (moat: faults-numerics).
