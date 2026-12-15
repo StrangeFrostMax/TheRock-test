@@ -29,6 +29,8 @@ CASES = (
     ("packed_int_check.cpp", ["-I", str(ROOT / "runtime")], "the 580's integer engine: binary, 2-bit, 4-bit, int8, SAD"),
     ("polaris_gemv_check.cpp", ["-I", str(ROOT / "compat" / "rocmlite")],
      "the gfx803 quantised matvec: fp16 scales, both weight layouts, the row, the SAD retrieval kernel"),
+    ("polaris_tile_check.cpp", ["-I", str(ROOT / "compat" / "rocmlite")],
+     "the gfx803 eight-row tile: against a double GEMM and against the matvec, both layouts"),
     ("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"],
      "every attention variant against a double-precision reference"),
     ("conv_check.cpp", ["-DROCMLITE_CONV_HOST"],
