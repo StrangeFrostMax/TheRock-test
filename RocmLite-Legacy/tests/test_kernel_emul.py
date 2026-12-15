@@ -123,6 +123,25 @@ class KernelEmulationTests(unittest.TestCase):
         self.assertGreater(checks, 0, output)
         self.assertIn("LDS overrun", output)
 
+    def test_a_read_of_unstaged_lds_shouts(self):
+        """The LDS is filled before the run, so an operand the stage never wrote is not a small number.
+
+        Mutation: the A staging loop stops one element short, so the MAC multiplies an unstaged
+        slot. The partner in the other tile is a real value there, so the result is off by ~1e30 and
+        the numeric checks fail -- the poison is not decorative.
+
+        The limit of this, which the harness comment states and `docs/conv.md` repeats: a slot the
+        stage forgot to *zero* pairs with a zero the B staging did write, and 1e30 * 0 stays 0. That
+        hole is not closable by a poison value.
+        """
+        checks, failures, output = self._mutant(
+            "    for(int idx = tid; idx < t.bm * t.bk; idx += 256)",
+            "    for(int idx = tid; idx < t.bm * t.bk - 1; idx += 256)",
+        )
+        self.assertGreater(checks, 0, output)
+        self.assertGreater(failures, 0, "an operand read from unstaged LDS changed nothing")
+        self.assertIn("e+30", output, "the unstaged operand did not come back as the poison")
+
     def test_the_epilogue_paths_are_exercised(self):
         """Bias is indexed by the *global* output channel; regressing that is invisible without groups.
 
@@ -183,7 +202,7 @@ class KernelEmulationTests(unittest.TestCase):
         """
         text = SOURCE.read_text()
         start = text.index("independent references")
-        end = text.index("the LDS request is a promise")
+        end = text.index("the LDS is a promise")
         references = text[start:end]
         self.assertGreater(len(references), 1500, "the reference section came back too small")
         for leaked in ("rllConvInputIndex", "rllConvOutIndex", "rllConvFilterIndex",

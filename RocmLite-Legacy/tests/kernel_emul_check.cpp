@@ -23,6 +23,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <limits>
 #include <random>
 #include <string>
 #include <thread>
@@ -232,32 +234,42 @@ std::vector<double> ref_wgrad(const Conv2dParams& p, const std::vector<double>& 
 /// guess about shapes.
 double worst_diff(const std::vector<double>& ref, const std::vector<float>& got) {
     double worst = 0.0;
-    for (size_t i = 0; i < ref.size() && i < got.size(); ++i)
-        worst = std::max(worst, std::fabs(ref[i] - double(got[i])));
+    for (size_t i = 0; i < ref.size() && i < got.size(); ++i) {
+        const double d = std::fabs(ref[i] - double(got[i]));
+        // `std::max(worst, NaN)` returns `worst`, so a kernel that produced NaN would report as
+        // perfect. Anything not a number is a difference of infinity on purpose.
+        worst = (d == d) ? std::max(worst, d) : std::numeric_limits<double>::infinity();
+    }
     return worst;
 }
 
-// ---------------------------------------------------- the LDS request is a promise, not a hint
+// ------------------------------------------------- the LDS is a promise, and a value that shouts
 //
 // `plan.shared` is what the launcher asks the driver for. A kernel that indexed past it would, on
 // hardware, scribble on whatever LDS the next resident block owns -- silently. The stub's LDS is one
-// flat buffer, so this can be checked for real: poison every byte, run, and look at the tail.
-constexpr unsigned char kPoison = 0xA5;
+// flat buffer, so this can be checked for real: fill it, run, and look at the tail.
+//
+// The fill value is 1e30, so an operand that was never staged is a number far outside the
+// tolerance rather than a rounding-sized one. What that does *not* catch is worth stating: a slot
+// the stage forgot to zero is multiplied by whatever sits in the other tile, and for the K-tail that
+// operand is a zero the B staging did write -- 1e30 * 0 = 0, and the hole is invisible. Measured,
+// not assumed: skipping the A store for out-of-range elements changes no result here, while
+// skipping the last staged element (whose B partner is nonzero) fails every affected case.
+constexpr float kPoison = 1e30f;
 
 void poisonLds() {
-    std::memset(rocmlite::lds, kPoison, sizeof(rocmlite::lds));
-    std::memset(rocmlite::lds_f32, kPoison, sizeof(rocmlite::lds_f32));
+    std::fill(std::begin(rocmlite::lds), std::end(rocmlite::lds), kPoison);
+    std::fill(std::begin(rocmlite::lds_f32), std::end(rocmlite::lds_f32), kPoison);
 }
 
-/// Byte offset of the first poisoned-but-now-written word at or past `bytes`, or -1. Rounded up to
-/// the next word so a request that is not a whole number of floats cannot report a false positive.
+/// Offset in floats of the first word at or past `bytes` that is no longer the poison, or -1.
+/// Rounded up to the next float so a request that is not a whole number of them cannot report a
+/// false positive.
 long ldsWrittenPast(const float* base, std::size_t bytes, std::size_t capacity) {
-    const auto* p = reinterpret_cast<const unsigned char*>(base);
-    for (std::size_t off = (bytes + sizeof(float) - 1) & ~(sizeof(float) - 1); off + sizeof(float) <= capacity;
-         off += sizeof(float))
-        if (p[off] != kPoison || p[off + 1] != kPoison || p[off + 2] != kPoison ||
-            p[off + 3] != kPoison)
-            return static_cast<long>(off);
+    for (std::size_t i = (bytes + sizeof(float) - 1) / sizeof(float); i < capacity / sizeof(float);
+         ++i)
+        if (!(base[i] == kPoison))
+            return static_cast<long>(i);
     return -1;
 }
 

@@ -241,7 +241,7 @@ g++ -std=c++17 -fsyntax-only -D__HIPCC__ -DRLL_CONV_LAUNCH_HOST_CHECK \
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat tests/conv_plan_check.cpp -o /tmp/plan
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -DRLL_HIP_EMULATE -D__HIPCC__ \
     -I tests/hip_stub -I compat tests/kernel_emul_check.cpp -o /tmp/emul -pthread && /tmp/emul
-./tests/run_tests.sh                                                  # 213 tests
+./tests/run_tests.sh                                                  # 214 tests
 ./verify/gate2_conv.sh                                                # needs hipcc + a device
 ```
 
@@ -288,10 +288,22 @@ comparison walked element *i* of a reference ordered `(b, k, p, q)` against a ke
 way, and the harness now writes its reference where the kernel writes, computed from the layout
 rule rather than from the header's opinion of it.
 
-Each run also poisons the whole stub LDS buffer first and fails if anything past the requested size
-changed, at `plan.shared` for the fp32 kernels and at `plan.shared16` for the fp16 one. On hardware a
-kernel that indexed past its dynamic LDS would scribble on the next resident block's memory,
-silently; here it is a byte comparison.
+Each run also fills the whole stub LDS buffer with `1e30` first, which does two jobs. It fails the
+run if anything past the requested size changed -- at `plan.shared` for the fp32 kernels and at
+`plan.shared16` for the fp16 one; on hardware a kernel that indexed past its dynamic LDS would
+scribble on the next resident block's memory, silently. And it makes an operand that was never
+staged a number far outside the tolerance, instead of a rounding-sized one.
+
+What that second job cannot see is worth stating, because it was measured rather than assumed: a slot
+the stage forgot to *zero* is multiplied by whatever sits in the other tile, and for the K-tail that
+partner is a zero the B staging did write -- `1e30 * 0` is still zero. Skipping the A store for
+out-of-range elements changes no result in this harness. Skipping the last staged element, whose B
+partner is nonzero, fails every affected case with a difference near `1e30`. No poison value closes
+the first hole.
+
+The comparison is NaN-safe for the same reason: `std::max(worst, NaN)` returns `worst`, so a kernel
+that produced a NaN would have reported a perfect score. Anything non-finite is now an infinite
+difference.
 
 **A defect this found.** The fp16 launch was passing `plan.shared` to the driver -- the fp32 byte
 count -- while the fp16 kernel stages *halves* into the same index arithmetic, so every fp16 block
@@ -301,11 +313,12 @@ it would also have shrunk the tile the picker chose. The plan now carries `share
 rllConvLdsBytes(t, 2, 2)`, the launcher sends it, `conv_plan_check.cpp` checks it is exactly half,
 and a static test pins the fp16 launch to it.
 
-**What the assertions are worth.** Four mutations are applied to a copy of `compat/rocmlite/` and
+**What the assertions are worth.** Five mutations are applied to a copy of `compat/rocmlite/` and
 the run must then fail: `bias[ko]` instead of `bias[grp * k_per_group + ko]` (exactly one check
 fails, the grouped epilogue case), the barrier between the two buffers removed (18 numeric
-failures), one float staged past the requested LDS (every `LDS overrun` check fails), and a
-deliberately halved fp16 request in the checker itself (the fp16 overrun checks fail). The schedule
+failures), one float staged past the requested LDS (every `LDS overrun` check fails), a
+deliberately halved fp16 request in the checker itself (the fp16 overrun checks fail), and the A
+staging loop stopped one element short (the cases that reach that element fail at ~`1e30`). The schedule
 also runs clean under ThreadSanitizer, and with the barrier removed ThreadSanitizer reports four data
 races -- so the "no thread touches a buffer another is using" claim is a measurement, not a reading.
 
