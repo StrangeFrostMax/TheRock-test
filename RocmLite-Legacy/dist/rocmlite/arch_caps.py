@@ -41,11 +41,18 @@ class Caps:
     dot4_i8: bool             # v_dot4_i32_i8 / v_dot4_u32_u8 (Dot1 / Dot7)
     int4_dot8: bool           # v_dot8_i32_i4 / v_dot8_u32_u4 (Dot1 / Dot7)
     mixed_dot_iu: bool        # v_dot4_i32_iu8 (Dot8: gfx11+) -- absent on every RDNA2 part
-    dot4_i8: bool             # v_dot4_i32_i8 / v_dot8_i32_i4 (dp4a-style)
     mfma: bool                # CDNA matrix cores
     wmma: bool                # RDNA3+ wave-matrix cores
     pcie_atomics: str         # "yes" | "no" | "partial"
     flat_scratch: str         # "absolute" | "offset"
+    # Verified per generation from LLVM GCNFeatures.td. None means "not checked", which is
+    # deliberately not the same as False: an unverified capability rendered as an absence is
+    # exactly how the dot2 claim went wrong in the first place.
+    vop3p: Optional[bool] = None      # FeatureVOP3PInsts: packed fp16 math + the dot family
+    sdwa: Optional[bool] = None       # sub-dword addressing (VOP1/VOP2 SDWA)
+    dpp: Optional[bool] = None        # data-parallel primitives: cross-lane moves without LDS
+    lds_alloc_granularity: int = 0    # bytes per LDS allocation step (0 = not checked)
+    max_waves_per_eu: int = 0         # waves per CU the ISA allows (0 = not checked)
     fp16_storage: bool = True
     note: str = ""
     source: str = "LLVM GCNFeatures.td FeatureISAVersion* + VOP3PInstructions.td predicates"
@@ -57,6 +64,11 @@ CAPS: Dict[str, Caps] = {
     # ---- GFX8 / GCN4 (Polaris) ------------------------------------------------------
     "gfx803": Caps(
         gfx="gfx803",
+        vop3p=False,
+        sdwa=True,
+        dpp=True,
+        lds_alloc_granularity=512,
+        max_waves_per_eu=10,
         family="GCN4",
         wave=64,
         packed_f16=False,
@@ -77,6 +89,11 @@ CAPS: Dict[str, Caps] = {
     # ---- GFX9 / GCN5 (Vega) ---------------------------------------------------------
     "gfx900": Caps(
         gfx="gfx900",
+        vop3p=True,
+        sdwa=True,
+        dpp=True,
+        lds_alloc_granularity=512,
+        max_waves_per_eu=10,
         family="GCN5",
         wave=64,
         packed_f16=True,
@@ -92,6 +109,10 @@ CAPS: Dict[str, Caps] = {
     ),
     "gfx906": Caps(
         gfx="gfx906",
+        vop3p=True,
+        sdwa=True,
+        dpp=True,
+        lds_alloc_granularity=512,
         family="GCN5.1",
         wave=64,
         packed_f16=True,
@@ -110,6 +131,11 @@ CAPS: Dict[str, Caps] = {
     ),
     "gfx90c": Caps(
         gfx="gfx90c",
+        vop3p=True,
+        sdwa=True,
+        dpp=True,
+        lds_alloc_granularity=512,
+        max_waves_per_eu=10,
         family="GCN5",
         wave=64,
         packed_f16=True,
@@ -126,6 +152,9 @@ CAPS: Dict[str, Caps] = {
     # ---- RDNA1 ----------------------------------------------------------------------
     "gfx1010": Caps(
         gfx="gfx1010",
+        vop3p=True,
+        sdwa=True,
+        dpp=True,
         family="RDNA1",
         wave=32,
         packed_f16=True,
@@ -143,6 +172,11 @@ CAPS: Dict[str, Caps] = {
     # ---- RDNA2 ----------------------------------------------------------------------
     "gfx1030": Caps(
         gfx="gfx1030",
+        vop3p=True,
+        sdwa=True,
+        dpp=True,
+        lds_alloc_granularity=1024,
+        max_waves_per_eu=16,
         family="RDNA2",
         wave=32,
         packed_f16=True,
@@ -161,6 +195,11 @@ CAPS: Dict[str, Caps] = {
     ),
     "gfx1031": Caps(
         gfx="gfx1031",
+        vop3p=True,
+        sdwa=True,
+        dpp=True,
+        lds_alloc_granularity=1024,
+        max_waves_per_eu=16,
         family="RDNA2",
         wave=32,
         packed_f16=True,
@@ -183,6 +222,10 @@ CAPS: Dict[str, Caps] = {
     # ---- RDNA3 / RDNA4 ---------------------------------------------------------------
     "gfx1100": Caps(
         gfx="gfx1100",
+        vop3p=True,
+        dpp=True,
+        lds_alloc_granularity=1024,
+        max_waves_per_eu=16,
         family="RDNA3",
         wave=32,
         packed_f16=True,
@@ -265,6 +308,29 @@ def bytecode_strategy(src: str, dst: str) -> Dict[str, str]:
     }
 
 
+def int8_strategy(gfx: str) -> Dict[str, str]:
+    """What does an int8 GEMM cost on this target?
+
+    Worth stating explicitly because "int8 is faster" is only true where a dot4 exists. Without
+    one the kernel still returns the right int32 result, but it spends four shifts, four masks
+    and four multiplies per group of four products - which is slower than the fp32 path that
+    does not need the conversion at all.
+    """
+    c = CAPS.get(gfx)
+    if c is None:
+        return {"verdict": "unknown"}
+    if c.dot4_i8:
+        return {
+            "verdict": "native dot4",
+            "how": "v_dot4_i32_i8 / v_dot4_u32_u8: four int8 products per instruction",
+        }
+    return {
+        "verdict": "scalar fallback only: correct, and slower than fp32",
+        "how": "no v_dot4 on this part, so the kernel shifts and masks; use fp32 unless the "
+               "output really has to be int32",
+    }
+
+
 def matmul_strategy(gfx: str) -> Dict[str, str]:
     """What does a dense GEMM take on this target?"""
     c = CAPS.get(gfx)
@@ -344,6 +410,11 @@ def report(gfx: str) -> str:
         "dp4a" if c.dot4_i8 else "no-dp4a",
         "dp4"*0 + ("int4-dot8" if c.int4_dot8 else "no-int4-dot8"),
         "mixed-IU-dot" if c.mixed_dot_iu else "no-mixed-IU-dot",
+        *(["vop3p" if c.vop3p else "no-vop3p"] if c.vop3p is not None else []),
+        *(["sdwa"] if c.sdwa else []),
+        *(["dpp"] if c.dpp else []),
+        *([f"lds-alloc={c.lds_alloc_granularity}B"] if c.lds_alloc_granularity else []),
+        *([f"max-waves/eu={c.max_waves_per_eu}"] if c.max_waves_per_eu else []),
         "MFMA" if c.mfma else ("WMMA" if c.wmma else "no-matrix-cores"),
         f"pcie-atomics={c.pcie_atomics}",
         f"flat-scratch={c.flat_scratch}",

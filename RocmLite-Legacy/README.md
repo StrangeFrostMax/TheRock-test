@@ -239,6 +239,8 @@ docs/isa-dot-matrix.md  which V_DOT instructions each target really has, checked
                      and LLVM, plus the claim-by-claim review of AMD's RDNA2 instruction notes
 docs/wave-size.md    wave32 vs wave64 per target, why wave64 is not faster on gfx1031, and what
                      this project took from AMD-Ecosystem/moat (the gate idea, the fault list)
+docs/gcn4.md         gfx803/Polaris: the verified instruction set, what runs there, and which
+                     upstream components still support the arch at 10.4
 compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim
 dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file

@@ -42,12 +42,17 @@ REPO = Path(__file__).resolve().parent.parent.parent
 #: Keys must exist in BUILD_TOPOLOGY.toml (asserted by the tests).
 COMPONENTS: Dict[str, Dict[str, str]] = {
     "blas": {
+        # Read from rocm-libraries@702906f4: rocBLAS TARGET_LIST_ROCM_5.7 includes gfx803 and
+        # TARGET_LIST_ROCM_6.0 does not, so 10.4 ships no gfx803 logic library at all. The VALU
+        # fallback in this project is therefore the only BLAS a Polaris card has.
+        "gfx803": "no upstream logic library (dropped from rocBLAS targets at 6.0) -> the VALU fallback is the BLAS",
         "provides": "GEMM, LLM prefill/decode, attention matmuls",
         "tags": "inference,training",
         "device": "Tensile assembly (per-arch logic library) + rocBLAS",
         "substitute": "VALU GEMM shipped (patch P4 + generated logic); the rest is tuning",
     },
     "fft": {
+        "gfx803": "supported: rocFFT DEFAULT_GPUS lists gfx803 at 10.4",
         "provides": "rope/mixed-radix FFT, conv via FFT, spectral layers",
         "tags": "training,inference",
         "device": "rocFFT stockham kernels per arch + generic fallback",
@@ -66,6 +71,7 @@ COMPONENTS: Dict[str, Dict[str, str]] = {
         "substitute": "nothing: it is source, the compiler targets it",
     },
     "sparse": {
+        "gfx803": "supported: rocSPARSE default GPU targets list gfx803 at 10.4",
         "provides": "SpMM/SDDMM, sparse attention building blocks",
         "tags": "inference",
         "device": "rocSPARSE generic kernels; hipSPARSELt is separate and excluded",
@@ -102,6 +108,7 @@ COMPONENTS: Dict[str, Dict[str, str]] = {
         "substitute": "route contractions to the VALU GEMM path",
     },
     "miopen": {
+        "gfx803": "not supported: MIOpen ALL_GPU_DATABASES has no gfx803 entry at 10.4, so there are no solvers to run",
         "provides": "convolution, pooling, RNN, batchnorm (vision + CNN inference)",
         "tags": "vision,inference,training",
         "device": "MIOpen kernel DB (per-arch solvers) + HIP kernels",
@@ -138,6 +145,7 @@ COMPONENTS: Dict[str, Dict[str, str]] = {
         "substitute": "rebuild from source; the surface is small enough to reimplement if needed",
     },
     "rccl": {
+        "gfx803": "not supported: RCCL DEFAULT_GPUS starts at gfx906, and Polaris has no PCIe atomics for cross-device traffic",
         "provides": "all-reduce/all-gather for multi-GPU training",
         "tags": "training",
         "device": "RCCL collectives with per-arch kernels",
