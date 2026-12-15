@@ -110,7 +110,9 @@ class DistBundleTests(unittest.TestCase):
     def test_logic_libraries_land_where_tensile_looks(self):
         base = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full"
         docs = sorted(base.rglob("*_RocmLite.yaml"))
-        self.assertEqual(len(docs), 64, "expected 20 navi22 + 20 vega20 + 16 vega10 + 8 r9nano")
+        # 24 navi22 + 24 vega20 + 16 vega10 + 8 r9nano: the two dot4 targets also carry an int8
+        # variant, four transposes each.
+        self.assertEqual(len(docs), 72, "expected 24 navi22 + 24 vega20 + 16 vega10 + 8 r9nano")
         schedules = sorted({p.relative_to(base).parts[0] for p in docs})
         self.assertEqual(schedules, ["navi22", "r9nano", "vega10", "vega20"])
         # asm_full/<schedule>/<N>CU/<LibraryType>/, matching the shipped seed layout
@@ -123,7 +125,7 @@ class DistBundleTests(unittest.TestCase):
     def test_metadata_and_tools_travel_with_the_base(self):
         meta = json.loads((self.dest / "rocmlite/rocmlite.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["edition"], "RocmLite")
-        self.assertEqual(meta["logic_documents"], 64)
+        self.assertEqual(meta["logic_documents"], 72)
         self.assertFalse(meta["environment"]["compiled"])
         self.assertFalse(meta["environment"]["ran_on_gpu"])
         self.assertEqual(set(meta["targets"]), {"gfx1031", "gfx906", "gfx900", "gfx803"})

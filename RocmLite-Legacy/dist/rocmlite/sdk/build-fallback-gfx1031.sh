@@ -22,6 +22,7 @@ echo "wavefront : 32 lanes"
 echo "fp16      : v_dot2_f32_f16"
 echo "int8      : v_dot4_i32_i8"
 echo "lds unit  : 1024 B"
+echo "quantised : rung I8 - int8 weights x int8 activation, v_dot4_i32_i8 (4 products per instruction)"
 
 # What this library is, and what it is not:
 #   gate0_environment        runnable

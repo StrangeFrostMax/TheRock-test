@@ -22,6 +22,7 @@ echo "wavefront : 64 lanes"
 echo "fp16      : unpacked fp32 fma"
 echo "int8      : scalar/SDWA sdot"
 echo "lds unit  : 512 B"
+echo "quantised : rung FMA - dequantise to fp32, fmaf: no dot instruction on this part"
 
 # What this library is, and what it is not:
 #   gate0_environment        runnable
@@ -29,6 +30,14 @@ echo "lds unit  : 512 B"
 #   gate2_matmul_epilogue    not applicable: it links hipBLASLt, which a standalone prefix does not contain; the VALU GEMM is reachable through librocmlite.so but has no hipBLASLt API in front of it
 #   gate2_conv               runnable
 #   gate3_torch              not applicable: needs a PyTorch build for this target
+
+# Route A: community stack for frameworks on this card (not built by this script):
+#   image : ghcr.io/schaka/rocm-migraphx-ort-torch-builder:rocm10.1-gfx803
+#   pin   : resolve the tag to a digest before use (docker pull ...@sha256:...); latest-gfx803 is a moving target and is not a pin
+#   limit : bf16 is unusable: no bf16 instruction, and the fallback keeps bf16 in the accumulator (3.1e-03 vs 3.9e-04 relative error against fp16) which produces incoherent text
+#   limit : VRAM must be at or below the VBIOS-rated clock or MIOpen pool_sweep raises GPU VM faults and vLLM hangs; that is hardware, not software
+#   limit : the image pre-sets LD_PRELOAD (rocBLAS sgemm shim), PYTHONPATH (amdsmi) and HSA_OVERRIDE_GFX_VERSION; do not set them again by hand
+#   limit : TENSOR_TOPK_OPT_LEVEL=-O0 with PyTorch at ROCm 10.1
 
 hipcc \
   -O3 \

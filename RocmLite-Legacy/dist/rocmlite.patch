@@ -266,7 +266,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -290,7 +290,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -314,7 +314,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -601,7 +601,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -625,7 +625,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -649,7 +649,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -936,7 +936,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -960,7 +960,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -984,7 +984,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1271,7 +1271,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1295,7 +1295,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1319,7 +1319,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1606,7 +1606,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1630,7 +1630,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1654,7 +1654,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1941,7 +1941,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1965,7 +1965,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -1989,7 +1989,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2276,7 +2276,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2300,7 +2300,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2324,7 +2324,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2611,7 +2611,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2635,7 +2635,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2659,7 +2659,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2946,7 +2946,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2970,7 +2970,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -2994,7 +2994,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3281,7 +3281,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3305,7 +3305,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3329,7 +3329,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3616,7 +3616,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3640,7 +3640,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3664,7 +3664,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3951,7 +3951,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3975,7 +3975,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -3999,7 +3999,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4286,7 +4286,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4310,7 +4310,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4334,7 +4334,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4621,7 +4621,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4645,7 +4645,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4669,7 +4669,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4956,7 +4956,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -4980,7 +4980,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5004,7 +5004,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5291,7 +5291,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5315,7 +5315,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5339,7 +5339,1347 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 8]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: navi22
++ArchitectureName: gfx1031
++CUCount: 40
++DeviceNames: [Device 73df, Device 73ff]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: false
++  TransposeB: false
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 4]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 8]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: navi22
++ArchitectureName: gfx1031
++CUCount: 40
++DeviceNames: [Device 73df, Device 73ff]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: false
++  TransposeB: true
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 4]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 8]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: navi22
++ArchitectureName: gfx1031
++CUCount: 40
++DeviceNames: [Device 73df, Device 73ff]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: true
++  TransposeB: false
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 4]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 8]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/navi22/40CU/Equality/navi22_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: navi22
++ArchitectureName: gfx1031
++CUCount: 40
++DeviceNames: [Device 73df, Device 73ff]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: true
++  TransposeB: true
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x16_WG16_16_1
++  ISA: [10, 3, 1]
++  WavefrontSize: 32
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [8, 4]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 1
++  LdsPadB: 1
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5626,7 +6966,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5650,7 +6990,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5674,7 +7014,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5961,7 +7301,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -5985,7 +7325,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6009,7 +7349,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6296,7 +7636,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6320,7 +7660,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6344,7 +7684,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6631,7 +7971,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6655,7 +7995,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6679,7 +8019,7 @@ new file mode 100644
 +  LdsPadA: 1
 +  LdsPadB: 1
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [10, 3, 1]
 +  WavefrontSize: 32
 +  EnableMatrixInstruction: false
@@ -6966,7 +8306,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -6990,7 +8330,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7014,7 +8354,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7301,7 +8641,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7325,7 +8665,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7349,7 +8689,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7636,7 +8976,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7660,7 +9000,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7684,7 +9024,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7971,7 +9311,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -7995,7 +9335,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8019,7 +9359,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8306,7 +9646,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8330,7 +9670,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8354,7 +9694,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8641,7 +9981,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8665,7 +10005,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8689,7 +10029,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -8976,7 +10316,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9000,7 +10340,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9024,7 +10364,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9311,7 +10651,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9335,7 +10675,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9359,7 +10699,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [8, 0, 3]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9646,7 +10986,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9670,7 +11010,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9694,7 +11034,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -9981,7 +11321,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10005,7 +11345,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10029,7 +11369,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10316,7 +11656,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10340,7 +11680,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10364,7 +11704,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10651,7 +11991,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10675,7 +12015,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10699,7 +12039,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HHS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -10986,7 +12326,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11010,7 +12350,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11034,7 +12374,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11321,7 +12661,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11345,7 +12685,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11369,7 +12709,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11656,7 +12996,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11680,7 +13020,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11704,7 +13044,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -11991,7 +13331,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12015,7 +13355,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12039,7 +13379,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HH_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12326,7 +13666,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12350,7 +13690,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12374,7 +13714,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12661,7 +14001,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12685,7 +14025,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12709,7 +14049,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -12996,7 +14336,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13020,7 +14360,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13044,7 +14384,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13331,7 +14671,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13355,7 +14695,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13379,7 +14719,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_PK_HSS_HPA_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13666,7 +15006,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13690,7 +15030,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -13714,7 +15054,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14001,7 +15341,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14025,7 +15365,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14049,7 +15389,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14336,7 +15676,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14360,7 +15700,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14384,7 +15724,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14671,7 +16011,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14695,7 +16035,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x16_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -14719,7 +16059,7 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG16_16_1
 +  ISA: [9, 0, 0]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -15006,7 +16346,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -15030,16 +16370,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -15054,13 +16394,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -15341,7 +16681,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -15365,16 +16705,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -15389,13 +16729,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -15676,7 +17016,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -15700,16 +17040,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -15724,13 +17064,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -16011,7 +17351,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_BBS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -16035,16 +17375,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_BBS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -16059,13 +17399,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_BBS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_BBS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -16346,7 +17686,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -16370,16 +17710,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -16394,13 +17734,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -16681,7 +18021,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -16705,16 +18045,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -16729,13 +18069,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -17016,7 +18356,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -17040,16 +18380,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -17064,13 +18404,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -17351,7 +18691,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HHS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -17375,16 +18715,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HHS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -17399,13 +18739,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HHS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HHS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -17686,7 +19026,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -17710,16 +19050,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -17734,13 +19074,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -18021,7 +19361,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -18045,16 +19385,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -18069,13 +19409,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -18356,7 +19696,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -18380,16 +19720,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -18404,13 +19744,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -18691,7 +20031,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HH_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -18715,16 +20055,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HH_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -18739,13 +20079,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HH_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HH_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -19026,7 +20366,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -19050,16 +20390,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -19074,13 +20414,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -19361,7 +20701,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -19385,16 +20725,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -19409,13 +20749,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -19696,7 +21036,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -19720,16 +21060,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -19744,13 +21084,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -20031,7 +21371,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_HSS_HPA_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -20055,16 +21395,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_HSS_HPA_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -20079,13 +21419,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_HSS_HPA_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_DOT2_HSS_HPA_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -20096,6 +21436,1346 @@ new file mode 100644
 +  VectorWidthB: 1
 +  GlobalReadVectorWidthA: 1
 +  GlobalReadVectorWidthB: 1
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NN_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: vega20
++ArchitectureName: gfx906
++CUCount: 60
++DeviceNames: [Device 66af, Device 66a1, Device 66a3]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: false
++  TransposeB: false
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_NT_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: vega20
++ArchitectureName: gfx906
++CUCount: 60
++DeviceNames: [Device 66af, Device 66a1, Device 66a3]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: false
++  TransposeB: true
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TN_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: vega20
++ArchitectureName: gfx906
++CUCount: 60
++DeviceNames: [Device 66af, Device 66a1, Device 66a3]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: true
++  TransposeB: false
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++IndexOrder: [2, 3, 0, 1]
++ExactLogic:
++- - [1, 4096, 1, 4096]
++  - [0, 1.0]
++- - [1, 11008, 1, 4096]
++  - [0, 1.0]
++- - [128, 4096, 1, 4096]
++  - [1, 1.0]
++- - [1024, 4096, 1, 4096]
++  - [1, 1.0]
++- - [4096, 4096, 1, 4096]
++  - [2, 1.0]
++- - [2048, 8192, 1, 8192]
++  - [2, 1.0]
++RangeLogic: null
++TileSelectionIndices: null
++PerfMetric: DeviceEfficiency
++LibraryType: Equality
+diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml
+new file mode 100644
+--- /dev/null
++++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full/vega20/60CU/Equality/vega20_Cijk_Ailk_Bjlk_I8S_TT_RocmLite.yaml
+@@ -0,0 +1,330 @@
++# Bootstrap library generated by RocmLite-Legacy gen_logic_suite.py
++# Tiles are plausible, not tuned. Replace with autotuner output.
++MinimumRequiredVersion: 5.0.0
++ScheduleName: vega20
++ArchitectureName: gfx906
++CUCount: 60
++DeviceNames: [Device 66af, Device 66a1, Device 66a3]
++ProblemType:
++  Activation: false
++  ActivationComputeDataType: 6
++  ActivationNoGuard: false
++  ActivationType: none
++  AllowNoFreeDims: false
++  AssignedDerivedParameters: true
++  Batched: true
++  BetaOnlyUseBias: false
++  BiasDataTypeList: []
++  BiasSrc: D
++  ComplexConjugateA: false
++  ComplexConjugateB: false
++  ComputeDataType: 6
++  DataType: 8
++  DataTypeA: 8
++  DataTypeAmaxD: 0
++  DataTypeB: 8
++  DataTypeE: 6
++  DestDataType: 6
++  F32XdlMathOp: 0
++  Gradient: false
++  GroupedGemm: false
++  HighPrecisionAccumulate: true
++  Index0: 0
++  Index01A: 0
++  Index01B: 1
++  Index1: 1
++  IndexAssignmentsA: [0, 3, 2]
++  IndexAssignmentsB: [1, 3, 2]
++  IndexAssignmentsLD: [4, 5, 6, 7]
++  IndexAssignmentsMetadata: [3, 0, 2]
++  IndexUnroll: 3
++  IndexUnrollA: 1
++  IndexUnrollB: 1
++  IndexUnrollM: 0
++  IndicesBatch: [2]
++  IndicesFree: [0, 1]
++  IndicesSummation: [3]
++  MirrorDimsA: []
++  MirrorDimsB: []
++  MirrorDimsMetadata: []
++  NumIndicesBatch: 1
++  NumIndicesC: 3
++  NumIndicesFree: 2
++  NumIndicesLD: 4
++  NumIndicesSummation: 1
++  OperationType: GEMM
++  OutputAmaxD: false
++  SetConstStrideA: []
++  SetConstStrideB: []
++  SetConstStrideBias: []
++  SilentHighPrecisionAccumulate: false
++  Sparse: 0
++  StochasticRounding: false
++  StridedBatched: true
++  SupportUserArgs: true
++  TLUA: true
++  TLUB: true
++  Tensor0: 0
++  Tensor1: 1
++  TileA: 0
++  TileAwareSelection: false
++  TileB: 1
++  TotalIndices: 4
++  TransposeA: true
++  TransposeB: true
++  UseBeta: true
++  UseBias: 0
++  UseE: false
++  UseInitialStridesAB: false
++  UseInitialStridesCD: false
++  UseScaleAB: ''
++  UseScaleAlphaVec: 0
++  UseScaleCD: false
++DefaultSolution:
++  1LDSBuffer: 0
++  ActivationAlt: false
++  ActivationFuncCall: true
++  ActivationFused: true
++  AdaptiveGemm: 0
++  AdaptiveGemmGSUA: 0
++  AdaptiveGemmNTAB: 0
++  AssertAIGreaterThanEqual: -1
++  AssertAILessThanEqual: -1
++  AssertFree0ElementMultiple: 1
++  AssertFree1ElementMultiple: 1
++  AssertSummationElementMultiple: 1
++  BufferLoad: true
++  BufferStore: true
++  ClusterDim: [1, 1]
++  ClusterLocalRead: 1
++  CompactLoopStore: false
++  ConvertAfterDS: false
++  CustomKernelName: ''
++  DebugPersistentKernelLoopForever: false
++  DebugStreamK: 0
++  DirectToLds: 0
++  DirectToLdsMetadata: 1
++  DirectToVgprA: false
++  DirectToVgprB: false
++  DirectToVgprMXSA: false
++  DirectToVgprMXSB: false
++  DirectToVgprSparseMetadata: false
++  DtlPlusLdsBuf: -1
++  ExpandPointerSwap: true
++  ExtraLatencyForLR: 0
++  ExtraMiLatencyLeft: -1
++  ForceDisableShadowInit: false
++  GlobalReadPerMfma: 1.0
++  GlobalReadVectorWidthA: -1
++  GlobalReadVectorWidthB: -1
++  GlobalSplitUAlgorithm: MultipleBuffer
++  GlobalSplitUCoalesced: false
++  GlobalSplitUWorkGroupMappingRoundRobin: false
++  GroupLoadStore: false
++  HalfPLR: 0
++  InitCIterWmma: -1
++  InnerUnroll: 1
++  InterleaveAlpha: 0
++  KernelLanguage: Assembly
++  LDSSegmentInterleave: 0
++  LDSTrInst: false
++  LdsBlockSizePerPadA: -1
++  LdsBlockSizePerPadB: -1
++  LdsBlockSizePerPadMXSA: -1
++  LdsBlockSizePerPadMXSB: -1
++  LdsBlockSizePerPadMetadata: -1
++  LdsPadMXSA: -1
++  LdsPadMXSB: -1
++  LdsPadMetadata: -1
++  LocalReadVectorWidth: -1
++  LocalReadVectorWidthA: -1
++  LocalReadVectorWidthB: -1
++  LocalWritePerMfma: -1
++  MXLoadInst: Auto
++  MXScaleFormat: Auto
++  MagicDivAlg: 2
++  MaxLDS: -1
++  MaxOccupancy: 64
++  MbskPrefetchMethod: -1
++  MinGRIncPerMfma: -1
++  NoReject: false
++  NonTemporal: -1
++  NonTemporalA: 0
++  NonTemporalB: 0
++  NonTemporalC: 0
++  NonTemporalD: 0
++  NonTemporalE: 0
++  NonTemporalGate: 0
++  NonTemporalMXSA: 0
++  NonTemporalMXSB: 0
++  NonTemporalMetadata: 0
++  NonTemporalWS: 0
++  NonVolatile: -1
++  NonVolatileA: 0
++  NonVolatileB: 0
++  NonVolatileC: 0
++  NonVolatileD: 0
++  NonVolatileE: 0
++  NonVolatileMXSA: 0
++  NonVolatileMXSB: 0
++  NonVolatileMetadata: 0
++  NonVolatileWS: 0
++  NumElementsPerBatchStore: 0
++  NumLoadsCoalescedA: 1
++  NumLoadsCoalescedB: 1
++  OptNoLoadLoop: 1
++  PrefetchAcrossPersistent: 0
++  PrefetchGL2: 0
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  PreloadKernArgs: true
++  SFCWGM:
++  - [1, 1]
++  - [1, 1]
++  ScheduleGROverBarrier: -1
++  ScheduleGlobalRead: 1
++  ScheduleIterAlg: 3
++  ScheduleLocalWrite: 1
++  SourceSwap: false
++  SpaceFillingAlgo: []
++  StaggerU: 32
++  StaggerUMapping: 0
++  StaggerUStride: 256
++  StorePriorityOpt: false
++  StoreRemapVectorWidth: 0
++  StoreSyncOpt: 0
++  StoreVectorWidth: -1
++  StreamK: 0
++  StreamKAtomic: 0
++  StreamKFixupTreeReduction: 0
++  StreamKForceDPOnly: 0
++  StreamKWorkStealing: 0
++  StreamKXCCMapping: 0
++  SuppressNoLoadLoop: false
++  SwInstructionPrefetch: 1
++  SwapGlobalReadOrder: 0
++  TDMInst: 0
++  TDMIterateMode: 0
++  TDMLoadWaveSync: false
++  TDMPlusLdsBuf: 0
++  TDMSplit: false
++  TailloopInNll: false
++  TemporalHint: -1
++  TemporalHintA: 0
++  TemporalHintB: 0
++  TemporalHintC: 0
++  TemporalHintD: 0
++  TemporalHintE: 0
++  TemporalHintMXSA: 0
++  TemporalHintMXSB: 0
++  TemporalHintMetadata: 0
++  TemporalHintWS: 0
++  TransposeLDS: -1
++  TransposeLDSMetadata: -1
++  UnrollLoopSwapGlobalReadOrder: 0
++  Use64bShadowLimit: true
++  Use64bShadowLimitMX: false
++  UseCustomMainLoopSchedule: -1
++  UseDualFMAC: false
++  UseInstOffsetForGRO: 0
++  UsePLRPack: 0
++  UseSgprForGRO: -1
++  UseSubtileImpl: false
++  VectorStore: -1
++  VectorWidthA: -1
++  VectorWidthB: -1
++  WorkGroupMapping: 8
++  WorkGroupMappingXCC: 1
++  WorkGroupMappingXCCGroup: -1
++  WorkGroupReduction: false
++Solutions:
++- SolutionIndex: 0
++  SolutionNameMin: VALU_DOT4_I8S_MT64x64x16_WG16_16_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [16, 16, 1]
++  ThreadTile: [4, 4]
++  MacroTile0: 64
++  MacroTile1: 64
++  DepthU: 16
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 1
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 1
++  SolutionNameMin: VALU_DOT4_I8S_MT128x64x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
++  MacroTile0: 128
++  MacroTile1: 64
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
++  EdgeType: ShiftPtr
++  BufferLoad: false
++  BufferStore: false
++  1LDSBuffer: 0
++  LdsPadA: 0
++  LdsPadB: 0
++- SolutionIndex: 2
++  SolutionNameMin: VALU_DOT4_I8S_MT128x128x32_WG32_8_1
++  ISA: [9, 0, 6]
++  WavefrontSize: 64
++  EnableMatrixInstruction: false
++  MatrixInstruction: []
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
++  MacroTile0: 128
++  MacroTile1: 128
++  DepthU: 32
++  GlobalSplitU: 1
++  PrefetchGlobalRead: 2
++  PrefetchLocalRead: 1
++  VectorWidthA: 4
++  VectorWidthB: 4
++  GlobalReadVectorWidthA: 4
++  GlobalReadVectorWidthB: 4
 +  EdgeType: ShiftPtr
 +  BufferLoad: false
 +  BufferStore: false
@@ -20366,7 +23046,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -20390,16 +23070,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -20414,13 +23094,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -20701,7 +23381,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -20725,16 +23405,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -20749,13 +23429,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -21036,7 +23716,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -21060,16 +23740,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -21084,13 +23764,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32
@@ -21371,7 +24051,7 @@ new file mode 100644
 +  WorkGroupReduction: false
 +Solutions:
 +- SolutionIndex: 0
-+  SolutionNameMin: VALU_SSS_MT64x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT64x64x16_WG16_16_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
@@ -21395,16 +24075,16 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 1
-+  SolutionNameMin: VALU_SSS_MT128x64x16_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x64x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 4]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 8]
 +  MacroTile0: 128
 +  MacroTile1: 64
-+  DepthU: 16
++  DepthU: 32
 +  GlobalSplitU: 1
 +  PrefetchGlobalRead: 2
 +  PrefetchLocalRead: 1
@@ -21419,13 +24099,13 @@ new file mode 100644
 +  LdsPadA: 0
 +  LdsPadB: 0
 +- SolutionIndex: 2
-+  SolutionNameMin: VALU_SSS_MT128x128x32_WG16_16_1
++  SolutionNameMin: VALU_FMA_SSS_MT128x128x32_WG32_8_1
 +  ISA: [9, 0, 6]
 +  WavefrontSize: 64
 +  EnableMatrixInstruction: false
 +  MatrixInstruction: []
-+  WorkGroup: [16, 16, 1]
-+  ThreadTile: [8, 8]
++  WorkGroup: [32, 8, 1]
++  ThreadTile: [4, 16]
 +  MacroTile0: 128
 +  MacroTile1: 128
 +  DepthU: 32

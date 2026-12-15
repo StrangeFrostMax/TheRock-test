@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate bootstrap library-logic files for gfx1031 and gfx803.
+"""Generate library-logic files for the VALU targets: gfx1031, gfx906, gfx900, gfx803.
 
 What this does
 --------------
@@ -9,12 +9,29 @@ keys that define our problem. Seeds because those two blocks carry 74 and 167 ke
 of them release plumbing; hand-authoring them is how a generator produces a file that
 parses against one ROCm version and not the next.
 
+The three things that make a solution plausible rather than arbitrary
+-------------------------------------------------------------------
+* **A rung**: which inner product the target's ISA can actually execute, taken from
+  `arch_caps.CAPS` rather than from a per-arch if-chain, and written into the solution name
+  so a logic file says what it is. `DOT2` = `v_dot2_f32_f16`, `PK` = packed fp16 with no dot,
+  `FMA` = unpacked fp32, `DOT4`/`SDOT` = the int8 dot and its scalar equivalent.
+* **A tile the wave size supports**: gfx906 is wave64, so its profile is built around four
+  64-lane waves per workgroup; gfx1031 keeps the wave32 profile it has been checked with.
+* **A K step the rung divides**: a DOT2 tile cannot use an odd `DepthU` and a DOT4 tile needs
+  a multiple of four, because the instruction consumes that many reduction steps at once. The
+  generator raises rather than emitting a solution that would not assemble.
+
 What this deliberately does not do
 ----------------------------------
 It does not autotune, and it does not invent efficiency numbers. Every `ExactLogic`
 efficiency is 1.0 and every file is marked `bootstrap`. These libraries make hipBLASLt
 *answer* on a 6700 XT; they do not make it fast. Replace them with real
-`TensileBenchmarkLibraryClient` output before quoting a number.
+`TensileBenchmarkLibraryClient` output before quoting a number. The gfx906 tiles are sized
+for a wave64 part with the dot instructions, which is a shape argument, not a measurement.
+
+Unsigned int8 is not generated: this release's `DataTypeEnum` snapshot has no `u8` entry
+(`data/logic_schema_ref.json`), so `v_dot4_u32_u8` exists only in the runtime fallback, where
+the caller chooses it, and not in a logic document.
 
 Usage
 -----
@@ -39,6 +56,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import arch_caps  # noqa: E402
 import logic_schema as ls  # noqa: E402
 
 # --------------------------------------------------------------------------- targets
@@ -62,6 +80,9 @@ TARGETS: Dict[str, Dict[str, Any]] = {
             ("HH", "f16", "f16", False),       # pure fp16
             ("BBS_HPA", "bf16", "bf16", True),  # bf16 in/out, fp32 accumulate
             ("SSS", "f32", "f32", False),      # fp32 in/out
+            # int8 in, i32 out: the one variant that has an instruction of its own on this
+            # part (v_dot4_i32_i8). Only dot4 targets get it -- see the gfx900/gfx803 rows.
+            ("I8S", "i8", "i32", True),
         ],
     },
     # GCN5 (Vega). Both are already in SUPPORTED_ISA and architectureMap, so unlike
@@ -76,13 +97,15 @@ TARGETS: Dict[str, Dict[str, Any]] = {
         "wavefront": 64,
         "devices": ["Device 66af", "Device 66a1", "Device 66a3"],  # VII, MI50, MI60
         # GCN5.1: packed fp16 *and* v_dot2_f32_f16 / v_dot4_i32_i8. The best legacy part
-        # for inference on this list; dot2 is the reason to prefer it over gfx900.
+        # for inference on this list; dot2 is the reason to prefer it over gfx900, and this is
+        # the reference target the VALU tiles are shaped against.
         "variants": [
             ("HHS_HPA", "f16", "f16", True),
             ("HSS_HPA", "f16", "f32", True),
             ("HH", "f16", "f16", False),
             ("BBS_HPA", "bf16", "bf16", True),
             ("SSS", "f32", "f32", False),
+            ("I8S", "i8", "i32", True),
         ],
     },
     "gfx900": {
@@ -120,14 +143,43 @@ TARGETS: Dict[str, Dict[str, Any]] = {
 #: (label, transposeA, transposeB)
 TRANSPOSES = (("NN", False, False), ("NT", False, True), ("TN", True, False), ("TT", True, True))
 
-#: Three shapes per problem, picked by problem size at lookup time. Bootstrap values:
-#: 64x64 for skinny/low-occupancy, 128x64 balanced, 128x128 for compute-bound.
-TILES = (
+#: What an inner product consumes per instruction. `DepthU` must be a multiple of this or the
+#: last group in a K tile has no complete operand group, which is a solution the assembler
+#: rejects -- so the generator refuses it here instead of shipping it.
+RUNG_K_STEP = {"DOT2": 2, "PK": 2, "FMA": 1, "DOT4": 4, "SDOT": 1}
+
+#: Three shapes per problem, picked by problem size at lookup time.
+#:
+#: Baseline (gfx1031 wave32, and gfx900 which has no dot but a workgroup of the same size):
+#: 64x64 for skinny/low-occupancy, 128x64 balanced, 128x128 compute-bound. Every workgroup is
+#: 256 threads, which is 8 waves of 32 or 4 waves of 64.
+TILES_BASELINE = (
     # id, workgroup, threadtile, depthu, gsu, pgr
     (0, [16, 16, 1], [4, 4], 16, 1, 1),
     (1, [16, 16, 1], [8, 4], 16, 1, 2),
     (2, [16, 16, 1], [8, 8], 32, 1, 2),
 )
+
+#: Vega 20 (gfx906, wave64) -- the reference profile. Same 256 threads, distributed as four
+#: 64-lane waves rather than eight 32-lane waves, so the thread grid is 32x8 instead of 16x16
+#: and each lane owns a taller strip. The compute-bound tile is 128x128x32: 64 accumulators per
+#: lane, which is the largest register micro-tile that still leaves room for A and B fragments
+#: and addresses in a wave64 part's 256 VGPRs.
+#:
+#: These numbers are a *shape* argument, not a tuning result. The generator's own docstring
+#: says so, and `docs/arch-ladder.md` repeats it: no TensileBenchmarkLibraryClient has run.
+TILES_VEGA20 = (
+    (0, [16, 16, 1], [4, 4], 16, 1, 1),    # 64x64,  decode / low occupancy
+    (1, [32, 8, 1], [4, 8], 32, 1, 2),     # 128x64, balanced
+    (2, [32, 8, 1], [4, 16], 32, 1, 2),    # 128x128, compute-bound
+)
+
+#: Which profile an architecture gets. A target absent from this map gets the baseline rather
+#: than an error: a new arch must be able to produce a schema-valid document before anyone has
+#: had a chance to shape tiles for it.
+TILES_BY_ARCH = {
+    "gfx906": TILES_VEGA20,
+}
 
 #: Sizes worth an exact entry: the shapes a transformer hits. Everything else falls through
 #: to RangeLogic/`LibraryType: Equality` best-match, which is why these are a starting
@@ -140,6 +192,27 @@ EXACT_SIZES = (
     (4096, 4096, 1, 4096),   # square
     (2048, 8192, 1, 8192),   # large MLP
 )
+
+
+def inner_rung(arch: str, in_dtype: str) -> str:
+    """The rung this (arch, input type) can execute, in the four names the docs use.
+
+    Read from `arch_caps` on purpose: the capability table is where the ISA facts live, and a
+    second copy of "does gfx906 have dot2" in this file would be the copy that goes stale.
+    """
+    caps = arch_caps.CAPS[arch]
+    if in_dtype == "i8":
+        return "DOT4" if caps.dot4_i8 else "SDOT"
+    if in_dtype == "f16":
+        if caps.dot2_f16 == "yes":
+            return "DOT2"
+        return "PK" if caps.packed_f16 else "FMA"
+    # fp32 and bf16 both multiply on the FMA pipe; bf16 has no dot on any legacy target.
+    return "FMA"
+
+
+def tiles_for(cfg: Dict[str, Any]) -> Tuple[Any, ...]:
+    return TILES_BY_ARCH.get(cfg["architecture"], TILES_BASELINE)
 
 
 def pick_solution(size: Tuple[int, int, int, int]) -> int:
@@ -190,8 +263,14 @@ def build_problem_type(seed: Dict[str, Any], in_dtype: str, out_dtype: str, hpa:
     pt["DataTypeB"] = ls.DTYPE[in_dtype]
     pt["DestDataType"] = ls.DTYPE[out_dtype]
     pt["DataTypeE"] = ls.DTYPE[out_dtype]
-    # Accumulation is always fp32 in the variants we generate.
-    pt["ComputeDataType"] = ls.DTYPE["f32"]
+    # Accumulation is fp32 for the floating variants and i32 for int8: `v_dot4_i32_i8` produces a
+    # 32-bit integer, and calling that accumulate "fp32" would describe a kernel that converts on
+    # every instruction.
+    pt["ComputeDataType"] = ls.DTYPE["i32" if in_dtype == "i8" else "f32"]
+    if in_dtype == "i8":
+        # The seed's f32 here would describe an activation pipeline that converts back to float on
+        # every instruction; on int8 the activation is int8 and the product is int32.
+        pt["ActivationComputeDataType"] = ls.DTYPE["i32"]
     pt["HighPrecisionAccumulate"] = bool(hpa)
     pt["TransposeA"] = bool(trans_a)
     pt["TransposeB"] = bool(trans_b)
@@ -213,19 +292,36 @@ def build_problem_type(seed: Dict[str, Any], in_dtype: str, out_dtype: str, hpa:
     return pt
 
 
-def build_solution(index: int, cfg: Dict[str, Any], variant_tag: str, problem_type: Dict[str, Any]) -> Dict[str, Any]:
-    sol_id, wg, tt, depth_u, gsu, pgr = TILES[index]
+def build_solution(index: int, cfg: Dict[str, Any], variant_tag: str,
+                   problem_type: Dict[str, Any], tiles: Tuple[Any, ...] | None = None) -> Dict[str, Any]:
+    profile = tiles if tiles is not None else tiles_for(cfg)
+    _, wg, tt, depth_u, gsu, pgr = profile[index]
     wavefront = cfg["wavefront"]
     is_rdna2 = cfg["architecture"] == "gfx1031"
-    is_f16 = problem_type["DataType"] == ls.DTYPE["f16"]
-    # 4-wide global reads are right for fp16 on RDNA2; GCN4 and fp32 stay conservative.
-    vec = 4 if (is_rdna2 and is_f16) else (2 if is_rdna2 else 1)
+    in_dtype = "i8" if problem_type["DataType"] == ls.DTYPE["i8"] else (
+        "f16" if problem_type["DataType"] == ls.DTYPE["f16"] else "f32")
+    rung = inner_rung(cfg["architecture"], in_dtype)
+
+    # A K step the rung cannot consume in whole groups is a solution the assembler rejects.
+    step = RUNG_K_STEP[rung]
+    if depth_u % step != 0:
+        raise ValueError(
+            f"{cfg['architecture']}: rung {rung} consumes {step} reduction steps per instruction "
+            f"but the tile has DepthU={depth_u}"
+        )
+
+    # 4-wide global reads are right for fp16 on RDNA2 and for int8 everywhere it is generated
+    # (four bytes are one dword, and one dword is one dot4); GCN4 and fp32 stay conservative.
+    if in_dtype == "i8":
+        vec = 4
+    else:
+        vec = 4 if (is_rdna2 and in_dtype == "f16") else (2 if is_rdna2 else 1)
 
     macro0 = wg[0] * tt[0]
     macro1 = wg[1] * tt[1]
     return {
         "SolutionIndex": index,
-        "SolutionNameMin": f"VALU_{variant_tag}_MT{macro0}x{macro1}x{depth_u}_WG{wg[0]}_{wg[1]}_{wg[2]}",
+        "SolutionNameMin": f"VALU_{rung}_{variant_tag}_MT{macro0}x{macro1}x{depth_u}_WG{wg[0]}_{wg[1]}_{wg[2]}",
         "ISA": list(cfg["isa"]),
         "WavefrontSize": wavefront,
         "EnableMatrixInstruction": False,
@@ -257,9 +353,10 @@ def build_document(cfg: Dict[str, Any], variant_tag: str, in_dtype: str, out_dty
     problem_type = build_problem_type(
         reference["ProblemType"], in_dtype, out_dtype, hpa, trans_a, trans_b
     )
+    tiles = tiles_for(cfg)
     solutions = []
-    for i in range(len(TILES)):
-        sol = build_solution(i, cfg, variant_tag, problem_type)
+    for i in range(len(tiles)):
+        sol = build_solution(i, cfg, variant_tag, problem_type, tiles)
         solutions.append(sol)
 
     exact_logic = [[list(size), [pick_solution(size), 1.0]] for size in EXACT_SIZES]
@@ -429,7 +526,9 @@ def main(argv: List[str] | None = None) -> int:
     print(f"wrote {written}, skipped {skipped} existing")
     for arch in arches:
         cfg = TARGETS[arch]
-        print(f"  {arch}: schedule={cfg['schedule']} CU={cfg['cu_count']} isa={cfg['isa']}")
+        rungs = sorted({inner_rung(arch, d) for _, d, _, _ in cfg["variants"]})
+        print(f"  {arch}: schedule={cfg['schedule']} CU={cfg['cu_count']} isa={cfg['isa']} "
+              f"rungs={'/'.join(rungs)}")
     return 0
 
 

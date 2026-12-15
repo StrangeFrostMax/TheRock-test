@@ -106,8 +106,9 @@ python3 tools/gen_logic_suite.py \
 ```
 
 Last run of that sequence, at the pinned commit: all anchors PENDING (applicable), then
-APPLIED and idempotent on a second run; 64 logic documents generated (20 gfx1031, 20
-gfx906, 16 gfx900, 8 gfx803), 0 schema failures; the patched Python passes `py_compile`.
+APPLIED and idempotent on a second run; 72 logic documents generated (24 gfx1031, 24
+gfx906, 16 gfx900, 8 gfx803 -- the dot4 parts also carry an int8 variant), 0 schema failures;
+the patched Python passes `py_compile`.
 
 ## The fallback layer's arithmetic (the first executed gate)
 
@@ -158,7 +159,7 @@ defect is detectable. What it does not: that the kernel compiles, or that the GP
 not the tooling, reconstructs the code base. It copies the pristine payload, applies
 `rocmlite.patch`, and then verifies every file against `MANIFEST.final.sha256`. `tests/
 test_dist.py` runs that script into a scratch directory and additionally asserts that
-`gfx1031` is registered, the three runtime files exist, the 64 logic documents sit under
+`gfx1031` is registered, the runtime files exist, the 72 logic documents sit under
 `Logic/asm_full/<schedule>/<N>CU/Equality/`, the metadata records `compiled: false`, and a
 second invocation refuses to overwrite. What it does not prove: that the result compiles.
 

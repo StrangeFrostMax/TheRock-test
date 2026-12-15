@@ -6,6 +6,14 @@ their software at instead of ROCm, for a 6700 XT?" It is a plan, not a build: it
 TheRock feature flags, the per-target list, the environment, and the version stamp into one
 JSON document plus a shell env file, and it marks each piece with what it depends on.
 
+The plan also records two things that are not build flags:
+
+* the **reference target** kernel work is shaped and measured against -- Vega 20, because it is
+  the newest GCN part with the dot instructions, so every rung of the packed-dot ladder has a
+  real instruction there;
+* for a card TheRock cannot build for, the **framework route**: what to run instead, pinned,
+  with that project's own constraints quoted as theirs.
+
 Two rules are enforced rather than documented, because both mistakes are silent:
 
 * a flag that is inert without a patch is recorded with the patch it needs. In particular
@@ -110,6 +118,64 @@ ENV_OPTIONAL = {
 #: the convolution behind one small interface.
 FALLBACK_SOURCES = ("runtime/non_wmma_dispatch.cpp", "runtime/conv_launch.cpp")
 
+#: The target the VALU kernels are shaped and measured against. Vega 20 has dot2 *and* dot4 *and*
+#: the 4-bit dot8, on a wave64 part, so a kernel written for it degrades down the ladder by
+#: swapping one inner product rather than by being rewritten. gfx1031 is the shipping target,
+#: gfx803 is correctness-only: no packed fp16, no dot, no bf16.
+REFERENCE_TARGET = "gfx906"
+
+#: The rung each target's quantised GEMM gets -- the same names `runtime/gguf_gemm.hpp` selects
+#: between, so a reader of the plan and a reader of the header see one ladder.
+QUANTISED_RUNG_DOC = {
+    "I8": "int8 weights x int8 activation, v_dot4_i32_i8 (4 products per instruction)",
+    "F16": "dequantise to fp16 pairs, v_dot2_f32_f16",
+    "FMA": "dequantise to fp32, fmaf: no dot instruction on this part",
+    "unknown": "not modelled",
+}
+
+#: Route A for a card the stack cannot be built for: run a community build of the stack, pinned.
+#:
+#: Nothing here is our measurement. Every number and constraint below is quoted from
+#: Schaka/rocm-gfx803's own README (read 2026-12-14), which keeps gfx803 alive by building ROCm
+#: 10.x from source with a legacy-doorbell patch; the RX 470 figures are theirs, on their box.
+#: The digest is deliberately absent: a floating tag is not a pin, and inventing a sha256 would
+#: be worse than making the installer resolve one.
+FRAMEWORK_ROUTES: Dict[str, Dict[str, object]] = {
+    "gfx803": {
+        "route": "A: community stack",
+        "image": "ghcr.io/schaka/rocm-migraphx-ort-torch-builder",
+        "tag": "rocm10.1-gfx803",
+        "pin": ("resolve the tag to a digest before use (docker pull ...@sha256:...); "
+                "latest-gfx803 is a moving target and is not a pin"),
+        "provides": [
+            "ROCm core runtime + HIP, built from source with the legacy-doorbell patch that "
+            "ROCm 7+ needs before an agent can even be created on gfx803",
+            "rocBLAS, MIOpen, rocSOLVER, MIGraphX, PyTorch, ONNX Runtime, Triton",
+            "a vLLM fork with hand-written gfx803 HIP kernels (hipcc --offload-arch=gfx803)",
+        ],
+        "their_results": [
+            "dispatch agent up, 27/27 fp16 GEMM+conv sweep, Triton dot canary fp16/bf16/fp32/int8, "
+            "torch op suite 202/202, zero GPU faults (RX 470, ROCm 10.1)",
+            "Qwen3-0.6B 46.6 tok/s decode in-image (2026-09-12); 2B model 311.0 prefill / "
+            "30.2 decode tok/s (ROCm 10.0)",
+        ],
+        "constraints": [
+            "bf16 is unusable: no bf16 instruction, and the fallback keeps bf16 in the accumulator "
+            "(3.1e-03 vs 3.9e-04 relative error against fp16) which produces incoherent text",
+            "VRAM must be at or below the VBIOS-rated clock or MIOpen pool_sweep raises GPU VM "
+            "faults and vLLM hangs; that is hardware, not software",
+            "the image pre-sets LD_PRELOAD (rocBLAS sgemm shim), PYTHONPATH (amdsmi) and "
+            "HSA_OVERRIDE_GFX_VERSION; do not set them again by hand",
+            "TENSOR_TOPK_OPT_LEVEL=-O0 with PyTorch at ROCm 10.1",
+        ],
+        "what_this_repository_adds": (
+            "librocmlite.so and the VALU convolution: the path for a prefix with no MIOpen, and "
+            "the correctness oracle for the 580 -- not a replacement for route A"
+        ),
+        "source": "https://github.com/Schaka/rocm-gfx803 (README), read 2026-12-14",
+    },
+}
+
 #: Gates and whether they can run for a given kind of install. Recorded per target rather than
 #: written in prose, because "the 580 is supported" has to mean something specific.
 GATES = ("gate0_environment", "gate1_codeobjects", "gate2_matmul_epilogue", "gate2_conv",
@@ -156,6 +222,8 @@ def fallback_recipe(target: str, prefix: str, kind: str) -> Dict[str, object]:
         "fp16 factors": "v_dot2_f32_f16" if caps.dot2_f16 == "yes"
                         else ("packed fp16 v_pk_fma" if caps.packed_f16 else "unpacked fp32 fma"),
         "int8 products": "v_dot4_i32_i8" if caps.dot4_i8 else "scalar/SDWA sdot",
+        "quantised GEMM rung": arch_caps.gguf_rung(target),
+        "quantised GEMM": QUANTISED_RUNG_DOC[arch_caps.gguf_rung(target)],
         "wavefront": f"{wave} lanes",
         "lds allocation granularity": f"{caps.lds_alloc_granularity} B",
         "flat scratch": f"{caps.flat_scratch}-based",
@@ -193,6 +261,7 @@ def fallback_recipe(target: str, prefix: str, kind: str) -> Dict[str, object]:
         "command": command,
         "routes": routes,
         "gates": gates,
+        "framework_route": FRAMEWORK_ROUTES.get(target),
         "verified": ("not built here: this repository has no hipcc and no GPU. Gate 0 on the "
                      "target machine is what proves the flags; gate 2 what proves the numbers."),
     }
@@ -252,6 +321,19 @@ def build_plan(targets: List[str], prefix: str) -> Dict[str, object]:
                      else ("therock" if stack_targets else "standalone")),
         },
         "fallback_builds": fallback_builds,
+        "reference": {
+            "target": REFERENCE_TARGET,
+            "why": (
+                "the newest GCN part with v_dot2_f32_f16 and v_dot4_i32_i8, so every rung of the "
+                "packed-dot ladder has a real instruction to land on there and the same kernels "
+                "degrade downwards by swapping one inner product"
+            ),
+            "in_this_plan": REFERENCE_TARGET in targets,
+            "ladder": {t: arch_caps.gguf_rung(t) for t in targets if t in arch_caps.CAPS},
+        },
+        "framework_routes": {
+            t: FRAMEWORK_ROUTES[t] for t in targets if t in FRAMEWORK_ROUTES
+        },
         "cmake_args": cmake,
         "components": {
             "enabled": {k: v for k, v in FEATURES.items()},
@@ -392,12 +474,24 @@ def _write_fallback_script(recipe: Dict[str, object], prefix: str, out: Path) ->
         'echo "fp16      : ' + str(recipe["routes"]["fp16 factors"]) + '"',
         'echo "int8      : ' + str(recipe["routes"]["int8 products"]) + '"',
         'echo "lds unit  : ' + str(recipe["routes"]["lds allocation granularity"]) + '"',
+        'echo "quantised : rung ' + str(recipe["routes"]["quantised GEMM rung"]) + ' - '
+        + str(recipe["routes"]["quantised GEMM"]) + '"',
         "",
         "# What this library is, and what it is not:",
     ]
     for gate, state in recipe.get("gates", {}).items():
         lines.append(f"#   {gate:<24} {state}")
     lines.append("")
+    route = recipe.get("framework_route")
+    if route:
+        lines += [
+            f"# Route {route['route']} for frameworks on this card (not built by this script):",
+            f"#   image : {route['image']}:{route['tag']}",
+            f"#   pin   : {route['pin']}",
+        ]
+        for item in route["constraints"]:
+            lines.append(f"#   limit : {item}")
+        lines.append("")
     command = [str(part) for part in recipe["command"]]
     lines.append(" \\\n  ".join(command))
     lines.append("")
@@ -434,6 +528,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("RocmLite build plan — ROCm " + plan["rocm_version"] + ", targets " + ",".join(targets))
         for target, why in plan["stack"]["standalone"].items():
             print(f"  standalone: {why}")
+            route = plan["framework_routes"].get(target)
+            if route:
+                print(f"    route {route['route']}: {route['image']}:{route['tag']}")
+                print(f"      pin: {route['pin']}")
+        ref = plan["reference"]
+        print(f"  reference : {ref['target']} - {ref['why']}")
+        print("  ladder    : " + ", ".join(f"{t}={r}" for t, r in ref["ladder"].items()))
         print("  components: " + ", ".join(plan["components"]["enabled"]))
         print("  skipped   : " + ", ".join(plan["components"]["skipped"]))
         print()

@@ -29,8 +29,9 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | --- | --- | --- |
 | `tools/rll_patches.py` | 4 anchored, idempotent edits to TensileLite / hipBLASLt host code | `[repo-verified]` anchors taken verbatim from the pinned commit |
 | `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally |
-| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803 | `[repo-verified]` 64 documents generated from a real shipped seed file, 0 schema failures |
+| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803, with the inner-product rung (`DOT2`/`DOT4`/`PK`/`FMA`) in the solution name and a wave64 profile for the reference part | `[repo-verified]` 72 documents generated from a real shipped seed file, 0 schema failures; the K-step/rung guard is mutation-tested |
 | `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM, packed fp16 (`v_dot2_f32_f16`) and int8 (`v_dot4_*`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
+| `runtime/gguf_gemm.hpp` | Fused dequantise-and-multiply for GGUF blocks (Q4_0, Q8_0, opt-in Q4_K) with three rungs: fp32 `fmaf`, fp16 pairs + `v_dot2_f32_f16`, int8 weights × int8 activation + `v_dot4_i32_i8` | `[host-verified]` 40 checks: the fp16 codec over every encoding, the decode against an independently written reference, each rung inside its own derived bound, two header mutations caught; never timed, never built with hipcc |
 | `runtime/dot_scalar.hpp` | The scalar integer dot primitives: exact semantics, shared by kernel and CPU model | `[host-verified]` compiled into `kernel_model_check` (28 checks), so fallback and model cannot drift |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
 | `runtime/conv_launch.{hpp,cpp}` | HIP entry point for the convolution: plan (grid, block, LDS, refusals) from `compat/rocmlite/conv.hpp`, then launch; no allocation, no sync, no copy | `[needs-runtime]` plan arithmetic host-tested (111 checks), launch path type-checked against a stub HIP API; gate 2 (`verify/gate2_conv.sh`) is the run that would prove it |
@@ -155,7 +156,7 @@ compiler that produced the code objects.
 | path | what |
 | --- | --- |
 | `dist/payload/` | the 8 pristine upstream files at the 10.4.x pin, byte-for-byte |
-| `dist/rocmlite.patch` | one unified diff: 71 files — every edit, plus the runtime and the 64 logic documents |
+| `dist/rocmlite.patch` | one unified diff: 80 files — every edit, plus the runtime and the 72 logic documents |
 | `dist/rocmlite/` | the patcher, generator, schema snapshot, capability model, coverage matrix, payload inventory |
 | `dist/MANIFEST.payload.sha256` / `MANIFEST.final.sha256` | hashes before and after, so both directions are checkable |
 | `dist/build_rocmlite.sh` | the entire user interface: `./build_rocmlite.sh <new-dir>` |
@@ -165,7 +166,7 @@ apply`, falling back to `patch -p1`), verifies **every** resulting file against
 `MANIFEST.final.sha256`, then installs the tools under `<new-dir>/rocmlite/`. Nothing is
 compiled — the step is a source transformation, and the script says so on exit.
 `tools/make_dist.py` proves it before shipping: it applies the bundle to a fresh copy of
-the payload and requires the result to be byte-identical to the tree it staged (75 files).
+the payload and requires the result to be byte-identical to the tree it staged (84 files).
 
 Two real defects were found by actually running it, both fixed in this round:
 
@@ -256,6 +257,9 @@ docs/wave-size.md    wave32 vs wave64 per target, why wave64 is not faster on gf
                      this project took from AMD-Ecosystem/moat (the gate idea, the fault list)
 docs/gcn4.md         gfx803/Polaris: the verified instruction set, what runs there, and which
                      upstream components still support the arch at 10.4
+docs/arch-ladder.md  the four-rung architecture ladder (FMA -> PK -> DOT2/DOT4), why Vega 20 is the
+                     reference target, the three rungs of the quantised operator, and the 580's
+                     two routes (community stack, or this library) stated as different things
 docs/rocr.md         would a replacement ROCr runtime be faster? where launch time goes, what a
                      runtime can and cannot win, and the capture fix that was ours to make
 docs/conv.md         convolution without MIOpen: why implicit GEMM, the three passes, why NHWC is

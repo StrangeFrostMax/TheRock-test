@@ -139,6 +139,75 @@ class PlanTests(unittest.TestCase):
         self.assertIn("hipBLASLt", polaris["gate2_matmul_epilogue"])
         self.assertIn("not built here", plan["fallback_builds"]["gfx803"]["verified"])
 
+    def test_the_reference_target_is_the_one_with_the_dots(self):
+        """Vega 20 is the reference because it has both dots on a wave64 part, not by preference."""
+        plan = sdk_plan.build_plan(["gfx1031", "gfx906", "gfx803"], "/opt/rocmlite")
+        ref = plan["reference"]
+        self.assertEqual(ref["target"], "gfx906")
+        self.assertTrue(ref["in_this_plan"])
+        caps = arch_caps.CAPS["gfx906"]
+        self.assertEqual(caps.dot2_f16, "yes")
+        self.assertTrue(caps.dot4_i8 and caps.int4_dot8)
+        self.assertFalse(caps.mfma or caps.wmma)
+        self.assertEqual(caps.wave, 64)
+        # Every rung in the ladder is the same string the capability model reports, so a reader of
+        # the plan cannot be told something the tools disagree with.
+        for target, rung in ref["ladder"].items():
+            self.assertEqual(rung, arch_caps.gguf_rung(target), target)
+        self.assertEqual(ref["ladder"], {"gfx1031": "I8", "gfx906": "I8", "gfx803": "FMA"})
+
+    def test_the_rung_order_agrees_with_the_header(self):
+        """The ladder is decided twice: once here, once in gguf_gemm.hpp. They must agree.
+
+        The header picks the widest instruction the device has, preferring the int8 dot, then the
+        fp16 dot, then plain fmaf. This reads that preference out of the shipped source instead of
+        asserting it from memory.
+        """
+        header = (ROOT / "runtime" / "gguf_gemm.hpp").read_text(encoding="utf-8")
+        body = header[header.index("rllGgufBestRung("):]
+        body = body[body.index("{"):]          # skip the parameter list: it has both flags
+        body = body[:body.index("\n}")]
+        self.assertLess(body.index("has_dot4_i8"), body.index("has_dot2_f16"))
+        self.assertLess(body.index("has_dot2_f16"), body.index("return RLL_GGUF_RUNG_FMA"))
+        for name in sdk_plan.QUANTISED_RUNG_DOC:
+            if name != "unknown":
+                self.assertIn(f"RLL_GGUF_RUNG_{name}", header, name)
+        self.assertEqual(sorted(sdk_plan.QUANTISED_RUNG_DOC),
+                         ["F16", "FMA", "I8", "unknown"])
+
+    def test_the_580_gets_a_framework_route_that_is_not_pretending_to_be_pinned(self):
+        """Route A for the card the stack cannot be built for. Their numbers, labelled as theirs."""
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+        routes = plan["framework_routes"]
+        self.assertEqual(sorted(routes), ["gfx803"])
+        gfx803 = routes["gfx803"]
+        self.assertIn("schaka/rocm-gfx803", gfx803["source"].lower())
+        self.assertIn("gfx803", gfx803["tag"])
+        # The image reference must not carry a digest we did not resolve: a fake pin is worse than
+        # an honest tag, because it looks reproducible.
+        self.assertNotIn("@sha256", gfx803["image"])
+        self.assertNotIn("sha256:", gfx803["image"])
+        self.assertIn("digest", gfx803["pin"])
+        self.assertIn("latest", gfx803["pin"])
+        limits = " ".join(gfx803["constraints"])
+        self.assertIn("bf16", limits)
+        self.assertIn("clock", limits)
+        self.assertIn("HSA_OVERRIDE_GFX_VERSION", limits)
+        # The route is quoted, so it must say so, and it must not become a claim of ours.
+        self.assertIn("read", gfx803["source"])
+        self.assertEqual(plan["fallback_builds"]["gfx803"]["framework_route"], gfx803)
+
+    def test_the_card_with_the_stack_gets_no_framework_route(self):
+        plan = sdk_plan.build_plan(["gfx1031"], "/opt/rocmlite")
+        self.assertEqual(plan["framework_routes"], {})
+
+    def test_each_recipe_states_its_quantised_rung(self):
+        plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+        for target, recipe in plan["fallback_builds"].items():
+            rung = recipe["routes"]["quantised GEMM rung"]
+            self.assertEqual(rung, arch_caps.gguf_rung(target))
+            self.assertIn(rung, sdk_plan.QUANTISED_RUNG_DOC)
+
     def test_routes_are_conservative(self):
         routes = self.plan["feature_routes"]
         caps = arch_caps.CAPS["gfx1031"]
@@ -188,6 +257,22 @@ class PrefixFileTests(unittest.TestCase):
                                     env={"PATH": "/usr/bin:/bin", "ROCMLITE_PREFIX": str(self.prefix)})
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("ROCMLITE_SRC", result.stderr)
+
+    def test_the_580_script_carries_the_rung_and_the_framework_route(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            plan = sdk_plan.build_plan(["gfx1031", "gfx803"], "/opt/rocmlite")
+            sdk_plan.write_prefix_files(plan, out)
+            text = (out / "build-fallback-gfx803.sh").read_text(encoding="utf-8")
+            self.assertIn('echo "quantised : rung FMA', text)
+            self.assertIn("Route A", text)
+            self.assertIn("ghcr.io/schaka/rocm-migraphx-ort-torch-builder", text)
+            # The image line must carry a tag and no digest: the pin is the installer's job.
+            image_line = next(l for l in text.splitlines() if "image :" in l)
+            self.assertNotIn("@sha256", image_line)
+            navi = (out / "build-fallback-gfx1031.sh").read_text(encoding="utf-8")
+            self.assertIn('echo "quantised : rung I8', navi)
+            self.assertNotIn("Route A", navi)
 
     def test_standalone_prefix_says_the_upstream_gate_is_inert(self):
         """On the 580 there is no hipBLASLt, so the env var that gates it does nothing."""

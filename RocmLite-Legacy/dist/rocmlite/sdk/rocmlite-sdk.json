@@ -47,6 +47,8 @@
       "routes": {
         "fp16 factors": "v_dot2_f32_f16",
         "int8 products": "v_dot4_i32_i8",
+        "quantised GEMM rung": "I8",
+        "quantised GEMM": "int8 weights x int8 activation, v_dot4_i32_i8 (4 products per instruction)",
         "wavefront": "32 lanes",
         "lds allocation granularity": "1024 B",
         "flat scratch": "absolute-based",
@@ -59,6 +61,7 @@
         "gate2_conv": "runnable",
         "gate3_torch": "runnable"
       },
+      "framework_route": null,
       "verified": "not built here: this repository has no hipcc and no GPU. Gate 0 on the target machine is what proves the flags; gate 2 what proves the numbers."
     },
     "gfx803": {
@@ -92,6 +95,8 @@
       "routes": {
         "fp16 factors": "unpacked fp32 fma",
         "int8 products": "scalar/SDWA sdot",
+        "quantised GEMM rung": "FMA",
+        "quantised GEMM": "dequantise to fp32, fmaf: no dot instruction on this part",
         "wavefront": "64 lanes",
         "lds allocation granularity": "512 B",
         "flat scratch": "offset-based",
@@ -104,7 +109,64 @@
         "gate2_conv": "runnable",
         "gate3_torch": "not applicable: needs a PyTorch build for this target"
       },
+      "framework_route": {
+        "route": "A: community stack",
+        "image": "ghcr.io/schaka/rocm-migraphx-ort-torch-builder",
+        "tag": "rocm10.1-gfx803",
+        "pin": "resolve the tag to a digest before use (docker pull ...@sha256:...); latest-gfx803 is a moving target and is not a pin",
+        "provides": [
+          "ROCm core runtime + HIP, built from source with the legacy-doorbell patch that ROCm 7+ needs before an agent can even be created on gfx803",
+          "rocBLAS, MIOpen, rocSOLVER, MIGraphX, PyTorch, ONNX Runtime, Triton",
+          "a vLLM fork with hand-written gfx803 HIP kernels (hipcc --offload-arch=gfx803)"
+        ],
+        "their_results": [
+          "dispatch agent up, 27/27 fp16 GEMM+conv sweep, Triton dot canary fp16/bf16/fp32/int8, torch op suite 202/202, zero GPU faults (RX 470, ROCm 10.1)",
+          "Qwen3-0.6B 46.6 tok/s decode in-image (2026-09-12); 2B model 311.0 prefill / 30.2 decode tok/s (ROCm 10.0)"
+        ],
+        "constraints": [
+          "bf16 is unusable: no bf16 instruction, and the fallback keeps bf16 in the accumulator (3.1e-03 vs 3.9e-04 relative error against fp16) which produces incoherent text",
+          "VRAM must be at or below the VBIOS-rated clock or MIOpen pool_sweep raises GPU VM faults and vLLM hangs; that is hardware, not software",
+          "the image pre-sets LD_PRELOAD (rocBLAS sgemm shim), PYTHONPATH (amdsmi) and HSA_OVERRIDE_GFX_VERSION; do not set them again by hand",
+          "TENSOR_TOPK_OPT_LEVEL=-O0 with PyTorch at ROCm 10.1"
+        ],
+        "what_this_repository_adds": "librocmlite.so and the VALU convolution: the path for a prefix with no MIOpen, and the correctness oracle for the 580 -- not a replacement for route A",
+        "source": "https://github.com/Schaka/rocm-gfx803 (README), read 2026-12-14"
+      },
       "verified": "not built here: this repository has no hipcc and no GPU. Gate 0 on the target machine is what proves the flags; gate 2 what proves the numbers."
+    }
+  },
+  "reference": {
+    "target": "gfx906",
+    "why": "the newest GCN part with v_dot2_f32_f16 and v_dot4_i32_i8, so every rung of the packed-dot ladder has a real instruction to land on there and the same kernels degrade downwards by swapping one inner product",
+    "in_this_plan": false,
+    "ladder": {
+      "gfx1031": "I8",
+      "gfx803": "FMA"
+    }
+  },
+  "framework_routes": {
+    "gfx803": {
+      "route": "A: community stack",
+      "image": "ghcr.io/schaka/rocm-migraphx-ort-torch-builder",
+      "tag": "rocm10.1-gfx803",
+      "pin": "resolve the tag to a digest before use (docker pull ...@sha256:...); latest-gfx803 is a moving target and is not a pin",
+      "provides": [
+        "ROCm core runtime + HIP, built from source with the legacy-doorbell patch that ROCm 7+ needs before an agent can even be created on gfx803",
+        "rocBLAS, MIOpen, rocSOLVER, MIGraphX, PyTorch, ONNX Runtime, Triton",
+        "a vLLM fork with hand-written gfx803 HIP kernels (hipcc --offload-arch=gfx803)"
+      ],
+      "their_results": [
+        "dispatch agent up, 27/27 fp16 GEMM+conv sweep, Triton dot canary fp16/bf16/fp32/int8, torch op suite 202/202, zero GPU faults (RX 470, ROCm 10.1)",
+        "Qwen3-0.6B 46.6 tok/s decode in-image (2026-09-12); 2B model 311.0 prefill / 30.2 decode tok/s (ROCm 10.0)"
+      ],
+      "constraints": [
+        "bf16 is unusable: no bf16 instruction, and the fallback keeps bf16 in the accumulator (3.1e-03 vs 3.9e-04 relative error against fp16) which produces incoherent text",
+        "VRAM must be at or below the VBIOS-rated clock or MIOpen pool_sweep raises GPU VM faults and vLLM hangs; that is hardware, not software",
+        "the image pre-sets LD_PRELOAD (rocBLAS sgemm shim), PYTHONPATH (amdsmi) and HSA_OVERRIDE_GFX_VERSION; do not set them again by hand",
+        "TENSOR_TOPK_OPT_LEVEL=-O0 with PyTorch at ROCm 10.1"
+      ],
+      "what_this_repository_adds": "librocmlite.so and the VALU convolution: the path for a prefix with no MIOpen, and the correctness oracle for the 580 -- not a replacement for route A",
+      "source": "https://github.com/Schaka/rocm-gfx803 (README), read 2026-12-14"
     }
   },
   "cmake_args": [
