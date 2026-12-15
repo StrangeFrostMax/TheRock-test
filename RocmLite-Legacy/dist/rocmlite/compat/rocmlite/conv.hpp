@@ -266,9 +266,13 @@ RLL_CONV_DEVICE int rllConvLdsBytes(const ConvTile& t, int buffers = 1)
     return (t.bm * (t.bk + 1) + t.bk * (t.bn + 1)) * 4 * buffers;
 }
 
-/// LDS budget per block. Both targets have 64 kB per CU (GCN3 ISA 1.1 rev 1.1 section 2.3.1, "LDS 64 kB"; RDNA2 is
-/// the same), and asking for more than half of it would leave one block resident per CU.
-#define RLL_CONV_LDS_BUDGET 32768
+/// LDS per CU. Both targets have 64 kB (GCN3 ISA 1.1 rev 1.1 section 2.3.1, "LDS 64 kB"; RDNA2 is
+/// the same). Constants, not macros: the launcher and the tests refer to them by name.
+constexpr int RLL_CONV_LDS_PER_CU = 65536;
+
+/// Budget per block: half of the CU's LDS, so two blocks stay resident. Asking for more would leave
+/// one block per CU and halve the occupancy a convolution needs to hide its gather.
+constexpr int RLL_CONV_LDS_BUDGET = RLL_CONV_LDS_PER_CU / 2;
 
 RLL_CONV_DEVICE ConvTile rllConvPickTile(int wave, const ConvGemmShape& g, int buffers = 2)
 {
@@ -300,6 +304,136 @@ RLL_CONV_DEVICE ConvTile rllConvPickTile(int wave, const ConvGemmShape& g, int b
     t.tm = t.bm / 16;
     t.tn = t.bn / 16;
     return t;
+}
+
+/// Wave size implied by a `gcnArchName`. Pure string logic, so the tests can check every modelled
+/// target against the capability table instead of trusting two copies of the same table.
+///
+/// gfx8xx and gfx9xx are wave64 (Polaris, Vega, CDNA); gfx10xx and later are wave32. A suffix
+/// (`:sramecc+`, `:xnack-`) is stripped first -- hipGetDeviceProperties returns the decorated name,
+/// and comparing it un-stripped is why some codegen paths silently miss their arch. Returns 0 for
+/// anything not modelled, which the launcher treats as "refuse", not "guess".
+RLL_CONV_DEVICE int rllConvWaveFromArch(const char* arch)
+{
+    if(arch == nullptr)
+        return 0;
+    char buf[32];
+    int  n = 0;
+    for(; arch[n] != 0 && arch[n] != ':' && n < 31; ++n)
+        buf[n] = arch[n];
+    buf[n] = 0;
+    if(n < 6 || buf[0] != 'g' || buf[1] != 'f' || buf[2] != 'x')
+        return 0;
+    // The length is part of the name: `gfx803` and `gfx90a` are six characters, `gfx1031` and
+    // `gfx1201` seven. Without that check `gfx9999` -- a part that does not exist -- reads as a
+    // wave64 Vega.
+    if(n == 6 && (buf[3] == '8' || buf[3] == '9'))
+        return 64;
+    if(n == 7 && buf[3] == '1')
+    {
+        const int major = 10 + (buf[4] - '0');
+        if(major >= 10 && major <= 12)
+            return 32;
+    }
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// The launch plan: what the host has to agree with the kernel about
+//
+// The kernels take the shape and the tile as *parameters* rather than recomputing them. That is not
+// tidiness: a kernel that called `rllConvPickTile(32, g, 2)` internally would disagree with any
+// launcher that picked a different wave size -- the grid sized for one tile, the kernel walking
+// another: wrong answers, no error, and nothing in the host tests able to see it. One plan, computed
+// once on the host, passed to both.
+//
+// The plan is a pure function of (params, wave, device LDS limit), which is why it can be tested on
+// the host: `tests/conv_plan_check.cpp` checks that the grid covers every output element exactly
+// once, that the shared-memory request is the one the tile needs, and that anything the device
+// cannot hold is *refused* instead of launched.
+// ------------------------------------------------------------------------------------------------
+
+enum class ConvPass
+{
+    fwd,
+    dgrad,
+    wgrad
+};
+
+struct ConvLaunchPlan
+{
+    ConvGemmShape g{};
+    ConvTile      t{};
+    int           block  = 0;  ///< threads per block; the kernels are written for 256
+    unsigned      gridX  = 0;  ///< fwd/dgrad: columns / bn;  wgrad: reduction width / bn
+    unsigned      gridY  = 0;  ///< fwd/dgrad: rows / bm;     wgrad: output channels / bm
+    unsigned      gridZ  = 0;  ///< groups
+    std::size_t   shared = 0;  ///< dynamic LDS bytes, two buffers
+    int           wave   = 0;
+    const char*   reject = nullptr;  ///< why the plan cannot be launched, or nullptr
+};
+
+/// Build the plan for one of the three passes. `maxShared` is the device's limit for a block
+/// (hipDeviceAttributeMaxSharedMemoryPerBlock); pass RLL_CONV_LDS_PER_CU when it is unknown.
+RLL_CONV_DEVICE bool rllConvPlanPass(const Conv2dParams& p, int wave, std::size_t maxShared,
+                                     ConvPass pass, ConvLaunchPlan* plan)
+{
+    if(plan == nullptr)
+        return false;
+    *plan      = ConvLaunchPlan{};
+    plan->wave = wave;
+
+    if(!rllConvShape(p, &plan->g))
+    {
+        plan->reject = "conv: invalid problem (a dimension is not positive)";
+        return false;
+    }
+    if(wave != 32 && wave != 64)
+    {
+        plan->reject = "conv: wave size must be 32 or 64";
+        return false;
+    }
+    plan->t      = rllConvPickTile(wave, plan->g, 2);
+    plan->block  = 256;
+    plan->shared = static_cast<std::size_t>(rllConvLdsBytes(plan->t, 2));
+    if(plan->shared > maxShared)
+    {
+        // The fields above stay filled in on purpose: a rejection that reports *what* did not fit is
+        // debuggable, and a caller that logged it would otherwise have nothing to log.
+        plan->reject = "conv: the smallest tile with two buffers exceeds the device's LDS per block";
+        return false;
+    }
+
+    const int mTotal   = p.n * plan->g.p * plan->g.q;      // fwd: output pixels
+    const int inPixels = p.n * p.h * p.w;                   // dgrad: input pixels
+    const int nWidth   = plan->g.c_per_group * p.r * p.s;   // wgrad: reduction over the filter
+    switch(pass)
+    {
+    case ConvPass::fwd:
+        plan->gridX = static_cast<unsigned>((plan->g.k_per_group + plan->t.bn - 1) / plan->t.bn);
+        plan->gridY = static_cast<unsigned>((mTotal + plan->t.bm - 1) / plan->t.bm);
+        break;
+    case ConvPass::dgrad:
+        plan->gridX = static_cast<unsigned>((plan->g.c_per_group + plan->t.bn - 1) / plan->t.bn);
+        plan->gridY = static_cast<unsigned>((inPixels + plan->t.bm - 1) / plan->t.bm);
+        break;
+    case ConvPass::wgrad:
+        plan->gridX = static_cast<unsigned>((nWidth + plan->t.bn - 1) / plan->t.bn);
+        plan->gridY = static_cast<unsigned>((plan->g.k_per_group + plan->t.bm - 1) / plan->t.bm);
+        break;
+    }
+    plan->gridZ = static_cast<unsigned>(p.groups);
+    if(plan->gridX == 0 || plan->gridY == 0 || plan->gridZ == 0)
+    {
+        plan->reject = "conv: empty grid";
+        return false;
+    }
+    if(plan->gridZ > 65535u || plan->gridX > 0x7FFFFFFFu || plan->gridY > 0x7FFFFFFFu)
+    {
+        plan->reject = "conv: grid dimension out of range";
+        return false;
+    }
+    return true;
 }
 
 /// The arithmetic of `v_dot2_f32_f16`, as a function: two exact fp16 products summed into an fp32
@@ -382,6 +516,24 @@ RLL_CONV_DEVICE void rllConvMacF16(float* acc, int tm, int tn, const unsigned sh
                 acc[i * 4 + j] += fp16_to_float(sA[(lr * tm + i) * ldA + kk]) * b0;
         }
     }
+}
+
+/// Convert a filter from NCHW's KCRS to NHWC's KRSC. Two lines of index arithmetic, kept here
+/// rather than left to the caller, because getting it wrong is silent: it still produces a
+/// convolution, just a different one. Returns a vector of the same size, ready to pass to the
+/// channel-last path.
+inline std::vector<float> rllConvFilterNchwToNhwc(const Conv2dParams& p, const float* kcrs)
+{
+    const int cg  = p.c / p.groups;
+    const std::size_t n = static_cast<std::size_t>(p.k) * cg * p.r * p.s;
+    std::vector<float> krsc(n, 0.0f);
+    for(int ko = 0; ko < p.k; ++ko)
+        for(int ci = 0; ci < cg; ++ci)
+            for(int ri = 0; ri < p.r; ++ri)
+                for(int si = 0; si < p.s; ++si)
+                    krsc[((static_cast<std::size_t>(ko) * p.r + ri) * p.s + si) * cg + ci] =
+                        kcrs[((static_cast<std::size_t>(ko) * cg + ci) * p.r + ri) * p.s + si];
+    return krsc;
 }
 
 struct ConvEpilogue
@@ -633,23 +785,6 @@ inline bool rllConvForwardF16(const Conv2dParams& p, const std::uint16_t* in16,
     return true;
 }
 
-/// Convert a filter from NCHW's KCRS to NHWC's KRSC. Two lines of index arithmetic, kept here
-/// rather than left to the caller, because getting it wrong is silent: it still produces a
-/// convolution, just a different one. Returns a vector of the same size, ready to pass to the
-/// channel-last path.
-inline std::vector<float> rllConvFilterNchwToNhwc(const Conv2dParams& p, const float* kcrs)
-{
-    const int cg  = p.c / p.groups;
-    const std::size_t n = static_cast<std::size_t>(p.k) * cg * p.r * p.s;
-    std::vector<float> krsc(n, 0.0f);
-    for(int ko = 0; ko < p.k; ++ko)
-        for(int ci = 0; ci < cg; ++ci)
-            for(int ri = 0; ri < p.r; ++ri)
-                for(int si = 0; si < p.s; ++si)
-                    krsc[((static_cast<std::size_t>(ko) * p.r + ri) * p.s + si) * cg + ci] =
-                        kcrs[((static_cast<std::size_t>(ko) * cg + ci) * p.r + ri) * p.s + si];
-    return krsc;
-}
 
 #endif  // RLL_CONV_HOST_ALGORITHM
 
@@ -858,15 +993,14 @@ __device__ __forceinline__ void rllConvStageWgrad(const Conv2dParams& p, const C
 
 __global__ __launch_bounds__(256) void rllConvKernel(const float* __restrict__ in,
                                                      const float* __restrict__ filt,
-                                                     Conv2dParams params, int has_bias,
+                                                     Conv2dParams params, ConvGemmShape g,
+                                                     ConvTile t, int has_bias,
                                                      const float* __restrict__ bias, int relu,
                                                      float* __restrict__ out)
 {
+    // `g` and `t` arrive from the launcher's plan; this kernel does not recompute them. See
+    // rllConvPlanPass for why that matters.
     extern __shared__ float lds[];
-    ConvGemmShape g;
-    if(!rllConvShape(params, &g))
-        return;
-    const ConvTile t = rllConvPickTile(32, g, 2);
 
     const int tid   = threadIdx.x;
     const int lr    = tid / 16;
@@ -918,14 +1052,10 @@ __global__ __launch_bounds__(256) void rllConvKernel(const float* __restrict__ i
 
 __global__ __launch_bounds__(256) void rllConvDgradKernel(const float* __restrict__ dy,
                                                           const float* __restrict__ filt,
-                                                          Conv2dParams params,
-                                                          float* __restrict__ dx)
+                                                          Conv2dParams params, ConvGemmShape g,
+                                                          ConvTile t, float* __restrict__ dx)
 {
     extern __shared__ float lds[];
-    ConvGemmShape g;
-    if(!rllConvShape(params, &g))
-        return;
-    const ConvTile t = rllConvPickTile(32, g, 2);
 
     const int tid   = threadIdx.x;
     const int lr    = tid / 16;
@@ -976,14 +1106,10 @@ __global__ __launch_bounds__(256) void rllConvDgradKernel(const float* __restric
 
 __global__ __launch_bounds__(256) void rllConvWgradKernel(const float* __restrict__ x,
                                                           const float* __restrict__ dy,
-                                                          Conv2dParams params,
-                                                          float* __restrict__ dw)
+                                                          Conv2dParams params, ConvGemmShape g,
+                                                          ConvTile t, float* __restrict__ dw)
 {
     extern __shared__ float lds[];
-    ConvGemmShape g;
-    if(!rllConvShape(params, &g))
-        return;
-    const ConvTile t = rllConvPickTile(32, g, 2);
 
     const int tid  = threadIdx.x;
     const int lr   = tid / 16;
@@ -1040,17 +1166,13 @@ __global__ __launch_bounds__(256) void rllConvWgradKernel(const float* __restric
 /// same numbers.
 __global__ __launch_bounds__(256) void rllConvKernelF16(const unsigned short* __restrict__ in16,
                                                         const unsigned short* __restrict__ filt16,
-                                                        Conv2dParams params, int has_bias,
+                                                        Conv2dParams params, ConvGemmShape g,
+                                                        ConvTile t, int has_bias,
                                                         const float* __restrict__ bias, int relu,
                                                         float* __restrict__ out)
 {
     extern __shared__ float lds_f32[];
     unsigned short* lds = reinterpret_cast<unsigned short*>(lds_f32);
-
-    ConvGemmShape g;
-    if(!rllConvShape(params, &g))
-        return;
-    const ConvTile t = rllConvPickTile(32, g, 2);
 
     const int tid   = threadIdx.x;
     const int lr    = tid / 16;

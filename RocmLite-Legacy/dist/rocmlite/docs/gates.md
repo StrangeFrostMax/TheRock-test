@@ -48,6 +48,18 @@ The runner prints `SKIP` rather than failing when there is no GPU or no `hipcc`,
 captures `HIPBLASLT_LOG_LEVEL=5` output so an algorithm selection or a fallback dispatch is
 visible in the log next to the numeric result.
 
+## Gate 2, convolution — `verify/gate2_conv.{cpp,sh}`
+
+The same idea for the convolution, which is not a hipBLASLt entry point and therefore needs its own
+runner: allocate, upload, launch through `rocmlite_runtime::conv*`, download, compare against a
+reference written from the definition of a convolution (a clamped triple loop, sharing no code with
+`conv.hpp`). Cases: 1x1, 3x3 pad 1, stride 2, groups = 2, depthwise, NHWC, fp16 factors — plus dgrad
+and wgrad launches and the two refusal paths.
+
+The reference is deliberately *not* the header's host algorithm: comparing one implementation with
+itself proves nothing. It is the same rule gate 2 applies to hipBLASLt — an independent reference,
+an explicit tolerance, and a `SKIP` (never a pass) when there is no device.
+
 ## Gate 3 — `verify/gate3_torch_hipblaslt.py`
 
 `F.gelu(F.linear(x, w, b))` in fp16 and fp32 at 512x2048x2048, compared against an fp64 CPU

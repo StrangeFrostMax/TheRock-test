@@ -87,8 +87,24 @@ class DistBundleTests(unittest.TestCase):
         self.assertIn("gfx1031", host.read_text(encoding="utf-8"), "lazy loading branch missing")
 
         runtime = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src"
-        for name in ("non_wmma_fallback.hpp", "non_wmma_dispatch.hpp", "non_wmma_dispatch.cpp"):
+        for name in ("non_wmma_fallback.hpp", "non_wmma_dispatch.hpp", "non_wmma_dispatch.cpp",
+                     "dot_scalar.hpp"):
             self.assertTrue((runtime / name).is_file(), f"{name} was not added")
+
+    def test_the_conv_launcher_travels_with_the_bundle_but_stays_out_of_hipblaslt(self):
+        """`conv_launch.cpp` has no caller inside hipBLASLt -- it is a GEMM library.
+
+        Shipping it into `target_sources` would compile a translation unit nothing calls, which is
+        the kind of "wired up" claim this repository refuses. It travels in `rocmlite/runtime/` and
+        is compiled by whatever owns the convolution (and by `verify/gate2_conv.sh`); this test
+        pins both halves of that decision so it cannot drift silently.
+        """
+        shipped = ROOT / "dist" / "rocmlite" / "runtime"
+        for name in ("conv_launch.hpp", "conv_launch.cpp"):
+            self.assertTrue((shipped / name).is_file(), f"{name} missing from the bundle")
+        runtime = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src"
+        self.assertFalse((runtime / "conv_launch.cpp").exists(),
+                         "the conv launcher must not be compiled into the hipBLASLt library")
 
     def test_logic_libraries_land_where_tensile_looks(self):
         base = self.dest / "projects/hipblaslt/library/src/amd_detail/rocblaslt/src/Tensile/Logic/asm_full"
