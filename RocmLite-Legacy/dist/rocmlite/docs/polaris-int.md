@@ -107,6 +107,10 @@ the format definitions rather than from the header.
 | `piDotBlockI4_32Q8_0` | the repacked block: four `pi_dot_i4x8_i8x8`, 32 multiplies and no unpacking |
 | `piGemvRowQ4_0` / `piGemvRowI4_32` | the whole row, per lane, plus the LDS-tree reduction |
 | `piWaveReduceLds` / `piWaveReduceLdsU` | the reduction itself: six halvings through a 64-float LDS scratch, one barrier per halving |
+| `piWaveReduceStepF` / `piWaveReduceStepU` | one halving, as every lane performs it — split out so the host can drive the wave |
+| `piWaveReduceWave` | the same tree on the host: all 64 lanes, every step, in the device's order |
+| `piStageActivationsQ8_0` / `piStagedGemvRowQ4_0` | the activation row staged into LDS once per workgroup, and a row read back out of it |
+| `piLdsConflictDegree` | the bank model: how many lanes collide for a given stride |
 | `piGemvRowSiluQ4_0` | the same with the activation applied before the store, so the accumulator never reaches memory |
 | `piSadRowQ8` / `piSadScoreAll` | the `v_sad_u8` distance kernel and the scan over a database |
 
@@ -148,12 +152,31 @@ local before the row loop, and mutates the file to prove that reading can fail.
 `tests/polaris_tile_check.cpp` covers the arithmetic: 1280 checks, each tile row against a double
 GEMM, against the same row through the matvec (which catches a row-index swap a GEMM reference
 written from the same idea would not), both layouts, and every row inside its quantisation bound.
+`piGemmTileStagedQ4_0` is the same tile with its activations read out of LDS, and the staged form
+is checked against the global one rather than against a second reference.
 
-What is *not* written: staging a column of activations through LDS so several waves share a wider
-tile. That is the step where the 32 banks matter — a stride-1 float array read by 64 lanes is a
-2-way conflict, which is why the tree's first halving costs two cycles rather than one, and why a
-wider tile wants a padded stride rather than 32 — and it is device-only code that no host check
-here can reach, so it is not written rather than written unverified.
+## Where the 32 banks actually bite
+
+`compat/rocmlite/polaris_lds.hpp` stages an activation row into LDS once per workgroup — several
+waves then read the same row out of shared memory instead of global — and it carries a *model* of
+the bank structure, because the layout decision is arithmetic and arithmetic can be checked on the
+host:
+
+| stride (dwords per block) | banks touched by 64 lanes | conflict degree |
+| --- | --- | --- |
+| 8 (the block size, unpadded) | 4 of 32 | **16-way** |
+| 9 (one dword of padding) | all 32 | **2-way** — the floor for 64 lanes over 32 banks |
+| 1 (flat dwords, no blocks) | all 32 | 2-way |
+
+One dword of padding is the whole optimisation, and `piLdsConflictDegree` computes the table
+rather than asserting it: `tests/polaris_lds_check.cpp` checks both rows, checks the same property
+for 16 and 64 banks (floor = lanes / banks, and the unwrapped stride misses it in each case), and
+checks that the staged dot and the staged tile produce the same numbers as the global ones at
+either stride. What it cannot check is the cycle cost of a conflict on real silicon, which stays
+unmeasured.
+
+The tree's own gather is a 2-way conflict at every step — 64 lanes reading 64 consecutive floats
+cannot do better — which is one of the reasons a `DPP`-based tree is on the list below.
 
 ## The reduction
 
@@ -165,8 +188,20 @@ it would not be. A shuffle-based reduction is faster and is what a gfx803-only b
 it is recorded here as an open item rather than smuggled in behind a width only one card in the
 tree has.
 
-The one thing the host cannot reach is that tree, which exists only under HIPCC: the per-lane
-accumulations it reduces are checked, and the tree itself is not counted as verified anywhere.
+**The tree is verified, not deferred.** `__syncthreads()` has no host meaning, but the halving
+does not need it: `piWaveReduceWave` fans the same step function over the same offset table for all
+64 lanes, in the order the device runs them, and that is a faithful model of a barrier-synchronous
+algorithm — each step writes only the lanes below `off` and reads only those at or above it, so no
+two lanes in a step touch the same slot and the sequential order is one of the legal
+interleavings. `tests/polaris_lds_check.cpp` runs it against an independently written tree (bit
+identical), against the wave total, over one-hot inputs, and against three wrong trees (missing
+halving, folded into the upper lane, wrong predicate) that must disagree.
+
+The residue is exactly two things, and both are named rather than glossed: sequencing is *itself* a
+barrier, so the model cannot catch a kernel that omitted one — that is asserted from the source
+(`tests/test_polaris.py` requires a barrier before each halving and one before the final read, and
+mutates it to prove the reading can fail) — and no host model can test the hardware for honouring
+the barrier at all.
 
 ## Where each of the six avenues stands
 
@@ -177,7 +212,7 @@ this repository's terms, not in ambition:
 | --- | --- |
 | A. packed integer arithmetic | **implemented**: binary/2-bit/4-bit/int8 primitives and SAD, executed on the host against independent references. The int8 and int4 products are VALU arithmetic here, and the ledger says so per target. |
 | B. multi-operation vector kernels | **implemented at GEMV scale**: `polaris_gemv.hpp` decodes a 4-bit block, multiplies, accumulates and can apply the activation before the store, in one pass; `runtime/gguf_gemm.hpp` does the same for the batched case at rung `FMA`. Bias/activation fusion also exists in the convolution (`compat/rocmlite/conv.hpp`). Q5_K/Q6_K are not written, and down-projection-plus-residual — the fusion that would actually matter — is not either. |
-| C. wavefront-level cooperation | **partly**: the matvec is row-per-wave with a 64-lane reduction through an LDS tree, and the convolution and GEMM take the wave size and pick a 64-lane tile. A `DPP`-based tree (which would remove most of the barriers) is not written, and neither is a cross-wave reduction for a tile that needs one. |
+| C. wavefront-level cooperation | **partly**: the matvec is row-per-wave with a 64-lane reduction through an LDS tree — modelled and executed on the host, including the bank arithmetic — and the activation row is staged in LDS for shared use across the waves of a workgroup. A `DPP`-based tree (which would remove most of the barriers) is not written, and neither is a workgroup-wide reduction for a tile that spans waves. |
 | D. sparse and conditional computation (MoE) | **not written**. 2:4 compression exists (`compat/rocmlite/sparse24.hpp`) and would halve weight bandwidth; expert routing, gather and dispatch do not exist. |
 | E. GPU-assisted CPU inference | **exists as a plan, not as code**: `docs/sdk.md` §4a and the framework route record what runs where. The split itself is an integration job against llama.cpp or an engine, and has not been done. |
 | F. non-standard operations | **kernel level for distance, primitive level for the rest**: `piSadRowQ8` and `piSadScoreAll` score a database against a query with `v_sad_u8` and `piTopKSmallest` selects, all host-checked; the binary dot is the BNN substrate. An ANN index, hashing and speculative verification are not written. |
@@ -190,8 +225,10 @@ number on this page is an instruction count:
 1. **`pi_binary_dot_row` versus `pi_dot_i8x4` at equal bytes read.** The claim worth testing is
    that 32 products per popcount beats 4 per quad when both read a dword; if it does not, the
    binary path is only useful for genuinely binary tensors.
-2. **LDS bandwidth** (read/write, 32 banks, 64 lanes): the ceiling every tiled kernel here is
-   built on, and the reason the tile is chosen for two resident blocks.
+2. **LDS bandwidth and the cost of a conflict** (read/write, 32 banks, 64 lanes). The *conflict
+   degree* of every layout here is computed on the host (`piLdsConflictDegree`), so what remains is
+   the price: whether a 16-way conflict costs sixteen cycles or something else on this part, and
+   whether the padded stride's extra dword of LDS is ever the binding limit.
 3. **Gather/scatter throughput**: the number MoE routing and paged attention live or die on.
 4. **Fused dequant+GEMM at rung `FMA`** versus a two-pass dequant-then-GEMM: this is the claim
    that fusion is worth anything on a part with no dot.

@@ -269,11 +269,54 @@ int main() { return 0; }
             self.assertFalse(before, f"the mutation moved {fn}'s read into the loop")
             self.assertTrue(inside, f"the mutation did not put {fn}'s read inside the loop")
 
+    def test_every_reduction_step_is_separated_by_a_barrier(self) -> None:
+        """A missing barrier is the one bug the host model cannot see.
+
+        `tests/polaris_lds_check.cpp` runs the tree lane by lane, and sequencing IS the barrier
+        there -- so a kernel that forgot one would model perfectly and race on the device. What
+        can be checked from here is that the barrier is where it has to be: before each halving,
+        and once after the last one before the total is read. Removing one is the mutation at the
+        end, and the same reading must fail.
+        """
+        code = "\n".join(line for line in
+                         (COMPAT / "rocmlite" / "polaris_gemv.hpp").read_text(encoding="utf-8")
+                         .splitlines() if not line.strip().startswith("//"))
+
+        def barriers_before_each_step(text: str) -> dict:
+            out = {}
+            for fn in ("piWaveReduceLds(", "piWaveReduceLdsU("):
+                body = text[text.index("\n" + fn) if "\n" + fn in text else text.index(fn):]
+                body = body[:body.index("\n}")]
+                out[fn] = body.count("ROCMLITE_PG_BARRIER()")
+            return out
+
+        good = barriers_before_each_step(code)
+        for fn, count in good.items():
+            self.assertEqual(count, 2, f"{fn} must have a barrier in the loop and one before the read")
+
+        # The barrier is a barrier on the device, and nothing at all on the host.
+        self.assertIn("#define ROCMLITE_PG_BARRIER() __syncthreads()", code)
+        self.assertIn("#define ROCMLITE_PG_BARRIER() ((void)0)", code)
+
+        # ...and each barrier sits before its step, not after it: the split is the assertion.
+        for fn in ("piWaveReduceLds(", "piWaveReduceLdsU("):
+            body = code[code.find(fn):]
+            body = body[:body.index("\n}")]
+            loop = body[body.index("for(int k = 0; k < PG_REDUCE_STEPS"):]
+            step = loop.index("piWaveReduceStep")
+            self.assertLess(loop.index("ROCMLITE_PG_BARRIER()"), step,
+                            f"{fn} runs its step before the barrier")
+
+        # The mutation: dropping the in-loop barrier leaves one occurrence, and the check fails.
+        mutated = code.replace("        ROCMLITE_PG_BARRIER();               // the previous halving's writes are visible\n", "")
+        self.assertLess(barriers_before_each_step(mutated)["piWaveReduceLds("], 2,
+                        "the mutation did not remove a barrier")
+
     def test_the_doc_names_the_matvec_entry_points(self) -> None:
         """The page that describes the 580's kernels names the functions that exist."""
         text = (ROOT / "docs" / "polaris-int.md").read_text(encoding="utf-8")
         for name in ("piGemvRowQ4_0", "piRepackQ4_0ToI4_32", "piSadRowQ8", "piQuantiseRowQ8_0",
-                     "piGemmTileQ4_0"):
+                     "piGemmTileQ4_0", "piWaveReduceWave", "piLdsConflictDegree"):
             self.assertIn(name, text, f"docs/polaris-int.md does not mention {name}")
 
     def test_the_doc_names_every_primitive(self) -> None:
