@@ -33,12 +33,12 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM, packed fp16 (`v_dot2_f32_f16`) and int8 (`v_dot4_*`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
 | `runtime/dot_scalar.hpp` | The scalar integer dot primitives: exact semantics, shared by kernel and CPU model | `[host-verified]` compiled into `kernel_model_check` (28 checks), so fallback and model cannot drift |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
-| `runtime/conv_launch.{hpp,cpp}` | HIP entry point for the convolution: plan (grid, block, LDS, refusals) from `compat/rocmlite/conv.hpp`, then launch; no allocation, no sync, no copy | `[needs-runtime]` plan arithmetic host-tested (105 checks), launch path type-checked against a stub HIP API; gate 2 (`verify/gate2_conv.sh`) is the run that would prove it |
+| `runtime/conv_launch.{hpp,cpp}` | HIP entry point for the convolution: plan (grid, block, LDS, refusals) from `compat/rocmlite/conv.hpp`, then launch; no allocation, no sync, no copy | `[needs-runtime]` plan arithmetic host-tested (111 checks), launch path type-checked against a stub HIP API; gate 2 (`verify/gate2_conv.sh`) is the run that would prove it |
 | `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
 | `verify/build_lean_stack.sh` | The lean build as *flags on this repo*, not six standalone clones | `[repo-verified]` dry run prints the full plan |
 | `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
-| `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM, **forward + dgrad + wgrad**, **NCHW and NHWC**, **fp16 factors**, **double-buffered LDS**, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU, per-arch tile chooser | `[host-verified]` 133 checks: three direct double references, the **adjoint identity**, the double-buffered schedule, fp16 exact-vs-decoded and bounded-vs-originals, tile and int8-packing properties, mutations, ASan-clean; device kernels need `hipcc` + GPU |
+| `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM, **forward + dgrad + wgrad**, **NCHW and NHWC**, **fp16 factors**, **double-buffered LDS**, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU, per-arch tile chooser | `[host-verified]` 133 checks: three direct double references, the **adjoint identity**, the double-buffered schedule, fp16 exact-vs-decoded and bounded-vs-originals, tile and int8-packing properties, mutations, ASan-clean; the **kernel bodies execute on the host** through the stub HIP runtime (70 checks: one thread per lane, real barrier, LDS overrun check, ThreadSanitizer-clean), which is not a GPU run |
 | `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, int8/int4 KV cache, device kernel | `[host-verified]` 47 checks against a double reference; device kernel needs `hipcc` + GPU |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/wave_audit.py` | Wave-width audit: no `warpSize`, no wave intrinsics, no hardcoded lanes; capability model checked against MOAT's arch table | `[host-verified]` 7 tests, including a planted-fault self-test |
@@ -201,7 +201,9 @@ Two real defects were found by actually running it, both fixed in this round:
   (`gfx1031` dot2) as unverified, and refuses to call cross-family bytecode portable.
 - **What is still unwritten is named**: a `gfx906` dot2 tile, int8 GEMM, and the gfx803 runtime
   bring-up. The convolution's HIP entry point now exists (`runtime/conv_launch.cpp`) and is
-  host-tested at the plan level, but neither it nor the kernels have been through hipcc.
+  host-tested at the plan level; the kernel bodies do execute on the host through the stub
+  HIP runtime, but neither they nor the entry point have been through hipcc, and nothing
+  has run on a GPU.
 
 ```bash
 python3 tools/edition_matrix.py                                   # coverage x target

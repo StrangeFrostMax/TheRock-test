@@ -206,7 +206,8 @@ the round numbers that would let a truncating grid pass by luck.
 
 **Not done:** it has never been compiled by hipcc or run on a device. Gate 0 compiles it, gate 2
 runs it. What exists today is the plan arithmetic proven on the host, the argument lists
-type-checked through a stub HIP API, and a gate runner that will call it.
+type-checked through a stub HIP API, the *kernel bodies* executed on the host through the same stub
+(the section below), and a gate runner that will call it.
 
 ## Verified on the host — 133 checks
 
@@ -224,7 +225,7 @@ sees it.
 | tiles | selection rules, the LDS budget for one **and** two buffers, and cross-tile agreement |
 | schedule | the double-buffered K loop transcribed on the host, at a reduction that is a multiple of `bk`, one that is not, and one shorter than a single K tile |
 | fp16 | exact against a double reference of the decoded operands, bounded against the originals, an odd reduction, and the filter conversion NCHW→NHWC |
-| plan | 105 checks: grid coverage per axis **and per element** (every output written exactly once), the shared-byte request, every refusal path, and the wave table per target |
+| plan | 111 checks: grid coverage per axis **and per element** (every output written exactly once), the shared-byte request, every refusal path, and the wave table per target |
 | mutations | the wave parser and the plan arithmetic, each broken on purpose and required to fail |
 | inner loop | the register-blocked tile MAC and the fp16 pair MAC — the functions the kernel calls — each against a direct sum, with an odd K tile so the unpaired tail step runs |
 | mutations | transposed filter (with padding exchanged so the shape holds), clamped border, ignored dilation, rotated bias |
@@ -238,7 +239,9 @@ g++ -std=c++17 -fsyntax-only -I tests/hip_stub -I compat tests/device_syntax_che
 g++ -std=c++17 -fsyntax-only -D__HIPCC__ -DRLL_CONV_LAUNCH_HOST_CHECK \
     -I tests/hip_stub -I compat -I runtime runtime/conv_launch.cpp     # launch path parses
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I compat tests/conv_plan_check.cpp -o /tmp/plan
-./tests/run_tests.sh                                                  # 206 tests, 11 skipped
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -DRLL_HIP_EMULATE -D__HIPCC__ \
+    -I tests/hip_stub -I compat tests/kernel_emul_check.cpp -o /tmp/emul -pthread && /tmp/emul
+./tests/run_tests.sh                                                  # 213 tests
 ./verify/gate2_conv.sh                                                # needs hipcc + a device
 ```
 
@@ -258,6 +261,59 @@ Writing the grouped cases was also the way a real bug surfaced: the filter index
 the *local* channel within the group instead of the global one, so `groups = 2` read the wrong
 filter slice and returned plausible-looking numbers. The reference caught it; nothing else would
 have.
+
+## The kernels execute on the host — 70 checks, and not on a GPU
+
+Everything above checks the kernels' *decisions*. `tests/kernel_emul_check.cpp` runs the kernels.
+`tests/hip_stub` gains an emulation mode (`-DRLL_HIP_EMULATE`): `blockIdx` and `threadIdx` become
+`thread_local` variables, `__syncthreads()` arrives on a counting barrier (mutex + condition
+variable, since the repository builds at `-std=c++17` and `std::barrier` is C++20), and `lds` is two
+flat 64 kB buffers. One `std::thread` per lane, a barrier per block, and the **literal** kernel
+bodies -- not a transcription of them, which would test the transcription.
+
+| pass | cases |
+| --- | --- |
+| forward | 3x3 pad 1, stride 2, 1x1, groups=2, depthwise, 3x5 filter, two images at 17x17, NHWC 3x3, NHWC depthwise, 100 output channels (two column blocks, so a non-zero column base and a partial tail), 5 channels / 3 filters -- each at wave32 **and** wave64 |
+| forward, epilogue | bias + ReLU on a grouped layer and on an ungrouped one: the bias index is the global output channel, which only a grouped case can tell apart from the within-group one |
+| fp16 | the same kernel at 3x3 and at groups=2, against the decoded operands in double |
+| dgrad | stride 1, stride 2, groups=2 at wave64, NHWC, NHWC with groups=2 |
+| wgrad | stride 1, stride 2, groups=2, NHWC |
+
+The references are written from the definition of a convolution in `double`, and a test asserts that
+they call none of `rllConvInputIndex`, `rllConvOutIndex`, `rllConvFilterIndex`,
+`rllConvFilterNchwToNhwc`, `rllConvShape` or `rllConvForward`. That is not decoration: the first
+version of this harness reported five kernel failures -- all NHWC -- that were its own, because the
+comparison walked element *i* of a reference ordered `(b, k, p, q)` against a kernel output ordered
+`(b, p, q, k)`. Comparing two arrays by position is only meaningful if they are ordered the same
+way, and the harness now writes its reference where the kernel writes, computed from the layout
+rule rather than from the header's opinion of it.
+
+Each run also poisons the whole stub LDS buffer first and fails if anything past the requested size
+changed, at `plan.shared` for the fp32 kernels and at `plan.shared16` for the fp16 one. On hardware a
+kernel that indexed past its dynamic LDS would scribble on the next resident block's memory,
+silently; here it is a byte comparison.
+
+**A defect this found.** The fp16 launch was passing `plan.shared` to the driver -- the fp32 byte
+count -- while the fp16 kernel stages *halves* into the same index arithmetic, so every fp16 block
+reserved twice the LDS it touched. Nothing computes differently, which is why no numeric test could
+ever have seen it: it is resident blocks given away for nothing, and on a device with a 32 kB budget
+it would also have shrunk the tile the picker chose. The plan now carries `shared16 =
+rllConvLdsBytes(t, 2, 2)`, the launcher sends it, `conv_plan_check.cpp` checks it is exactly half,
+and a static test pins the fp16 launch to it.
+
+**What the assertions are worth.** Four mutations are applied to a copy of `compat/rocmlite/` and
+the run must then fail: `bias[ko]` instead of `bias[grp * k_per_group + ko]` (exactly one check
+fails, the grouped epilogue case), the barrier between the two buffers removed (18 numeric
+failures), one float staged past the requested LDS (every `LDS overrun` check fails), and a
+deliberately halved fp16 request in the checker itself (the fp16 overrun checks fail). The schedule
+also runs clean under ThreadSanitizer, and with the barrier removed ThreadSanitizer reports four data
+races -- so the "no thread touches a buffer another is using" claim is a measurement, not a reading.
+
+**What this is not.** No wavefront, so no lane-order dependency is exercised; no LDS banks, so a
+conflict is invisible; no instruction scheduler; the barrier is stronger than hardware's, so a race
+only a wavefront could lose will not appear. It proves the kernels compute the right numbers for
+these shapes, stay inside the LDS they asked for, and hand their buffers over without a race. It
+says nothing about whether they compile under hipcc, fit a real occupancy calculation, or are fast.
 
 ## What each target can do with it
 
@@ -301,6 +357,14 @@ define gfx8.1. The claim that gfx803 has no dot instructions rests on LLVM's fea
   `hip_fp16`, so it computes the instruction's arithmetic and the runtime's `rllFdot2` is what emits
   `v_dot2_f32_f16`. Until gate 1, "one instruction per pair on gfx1031" is a statement about the
   source and the ISA, not about an executed kernel.
+- **The emulated run is not a device run.** `tests/kernel_emul_check.cpp` executes the kernel
+  bodies with one host thread per lane, which is why the numbers above are evidence -- but a
+  wavefront is not 64 independent threads, LDS banks do not exist, and the barrier is stronger than
+  the hardware's. A dependency that only a wavefront could lose would pass here. Gate 1.
+- **The fp16 path plans with the fp32 element size.** `rllConvPickTile` prices a tile at four bytes
+  per element, so an fp16 plan lands one tile smaller than its halved LDS footprint would allow.
+  That is a performance question with no measurement behind it, so it stays conservative: correct,
+  and knowingly leaving a bigger tile on the table until gate 1.
 - **The gather is scalar.** `rllConvStage*` writes one element per thread: a 128-bit LDS store
   (four reduction steps at once) would cut the store count by four, and on gfx803 SDWA is the only
   way to read the gather's bytes without a shift. Neither is done, both are contained changes to

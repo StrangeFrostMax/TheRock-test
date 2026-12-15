@@ -353,9 +353,37 @@ class ConvLaunchTests(unittest.TestCase):
         launches = re.findall(r"RLL_CONV_LAUNCH\(rllConv[A-Za-z0-9]+,.*?\);", self.cpp, flags=re.S)
         self.assertEqual(len(launches), 4, "one launch per pass")
         for launch in launches:
-            for field in ("plan.gridX, plan.gridY, plan.gridZ", "plan.block", "plan.shared",
-                          "plan.g, plan.t"):
+            for field in ("plan.gridX, plan.gridY, plan.gridZ", "plan.block", "plan.g, plan.t"):
                 self.assertIn(field, launch, f"launch does not use {field}")
+            # The fp16 kernel stages halves into the same layout, so its request is a different
+            # number for the same tile -- see the test below.
+            if "rllConvKernelF16" in launch:
+                self.assertIn("plan.shared16", launch, "the fp16 launch does not use plan.shared16")
+            else:
+                self.assertIn("plan.shared,", launch, "launch does not use plan.shared")
+
+    def test_the_fp16_launch_asks_for_the_half_precision_lds_size(self):
+        """The fp16 kernel stores halves; asking for the fp32 byte count doubles its footprint.
+
+        This was the bug: `rllConvLdsBytes` priced a tile at four bytes per element and the fp16
+        launch passed that straight to the driver, so every fp16 block reserved twice the LDS it
+        touched. Nothing computes differently -- no numeric test can see it -- but on a device it
+        is resident blocks given away for nothing. The plan now carries both numbers.
+        """
+        launches = re.findall(r"RLL_CONV_LAUNCH\(rllConv[A-Za-z0-9]+,.*?\);", self.cpp, flags=re.S)
+        f16 = [l for l in launches if "rllConvKernelF16" in l]
+        self.assertEqual(len(f16), 1, "the fp16 kernel must be launched exactly once")
+        self.assertIn("plan.shared16", f16[0])
+        for launch in launches:
+            if "rllConvKernelF16" not in launch:
+                self.assertNotIn("plan.shared16", launch,
+                                 "an fp32 launch asks for the half-precision size")
+
+        plan = extract_function(self.conv, "bool rllConvPlanPass")
+        self.assertIn("plan->shared16 = static_cast<std::size_t>(rllConvLdsBytes(plan->t, 2, 2))",
+                      plan, "the plan does not price the fp16 tile in halves")
+        self.assertIn("plan->shared   = static_cast<std::size_t>(rllConvLdsBytes(plan->t, 2))", plan,
+                      "the plan does not price the fp32 tile in floats")
 
     def test_the_kernels_do_not_recompute_the_tile(self):
         """The divergence bug: a kernel picking its own tile would ignore the launcher's plan.
