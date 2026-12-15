@@ -2,9 +2,9 @@
 
 MIOpen does not support either of this project's targets at 10.4: its GPU databases start at
 gfx900, so **gfx803 has no convolution** there, and there is no gfx1031 database either. The
-upstream answers are a matrix-core path (which these parts do not have) or a hand-tuned assembly
-kernel per arch (which does not exist for them). So the convolution here is a kernel:
-`compat/rocmlite/conv.hpp`, an **implicit GEMM** over the tiling the GEMM fallback already uses.
+upstream answers are a matrix-core path (which these parts do not have) or hand-tuned assembly per
+arch (which does not exist for them). So the convolution here is a kernel:
+`compat/rocmlite/conv.hpp`, an **implicit GEMM** over output tiles, with all three passes.
 
 ## Why implicit, and what it costs
 
@@ -18,7 +18,8 @@ pixel:
 
 ```
 m  -> (b, p, q)            m = b*P*Q + p*Q + q
-kk -> (c, r, s)            kk = c*R*S + r*S + s        (KCRS filter order)
+kk -> (c, r, s)            NCHW: kk = c*R*S + r*S + s      (filter KCRS)
+                           NHWC: kk = (r*S + s)*C + c      (filter KRSC)
 ih = p*stride_h - pad_h + r*dil_h
 iw = q*stride_w - pad_w + s*dil_w
 A[m][kk] = ih,iw inside the input ? input[b][c][ih][iw] : 0
@@ -27,88 +28,121 @@ B[kk][ko] = filter[ko][c][r][s]
 
 so the only memory the convolution adds is the LDS tile the GEMM path already stages. The price is
 index arithmetic per gathered element, which is why the gather is written once and called from both
-the host test and the kernel.
+the host tests and the kernels.
 
-## Shapes
+## Three passes
 
-| | M | N | K (per group) |
-| --- | --- | --- | --- |
-| implicit GEMM | `batch * P * Q` | `K` output channels | `(C/groups) * R * S` |
+| pass | what it computes | M | N | reduction |
+| --- | --- | --- | --- | --- |
+| forward | `y = conv(x, w)` | `batch*P*Q` pixels | `K` channels | `(C/groups)*R*S` |
+| dgrad | `dx = conv_transpose(dy, w)` | `batch*H*W` pixels | `C` channels | `(K/groups)*R*S` |
+| wgrad | `dw[k][c][r][s] = Σ dy·x` | `K` channels | `(C/groups)*R*S` | `batch*P*Q` |
 
-`P = (H + 2*pad_h - ((R-1)*dil_h + 1)) / stride_h + 1`, likewise for `Q`. `rllConvShape()` computes
-both and **refuses** parameters that cannot describe a convolution (groups that do not divide both C
-and K, a zero dimension, a filter larger than the padded input) rather than computing something
-plausible — a silent `P = 0` convolution returns an empty tensor and looks like success.
+A convolution that cannot train is a demo, so all three ship. They are the same tiling with a
+different gather, which is why they share the staging code and the tile chooser. dgrad's gather
+carries the divisibility rule that makes a stride-2 gradient sparse: a `dx` element receives a `dy`
+element only when `(ih + pad - r*dil)` divides by the stride.
 
-## Verified on the host — 58 checks
+## Two layouts, and why the second one is not cosmetic
 
-`tests/conv_check.cpp` compares every variant against a **direct convolution in double**, six loops,
-written independently of the header's index helpers, so agreement is evidence about the gather and
-not two copies of one bug agreeing.
+NCHW (filter KCRS) is what frameworks hand MIOpen on these targets. NHWC (filter KRSC) is here
+because it changes what the **int8** path can do, and that was the one open weakness of this
+convolution:
 
-| case | what it pins |
+> `v_dot4_i32_i8` wants four factors in one dword. In NCHW the four consecutive reduction steps of
+> a 3x3 filter are three taps of one channel plus one of the next, and consecutive *channels* are
+> `H*W` apart in memory — so the int8 convolution was four loads and three shifts, buying memory
+> and bandwidth but not instructions.
+
+In NHWC the channel is the innermost dimension, so the reduction is made channel-innermost
+(`kk = (r*S+s)*C + c`) and four consecutive reduction steps are four **contiguous bytes**: one
+32-bit load feeds the dot, for both the A gather and the filter read. `rllConvInt8PacksNatively()`
+is that claim as a predicate, and the tests measure it on the index arithmetic rather than assert
+it: in NHWC advancing `kk` by one advances the channel by one and leaves the tap fixed; in NCHW it
+moves `H*W` elements.
+
+## The tile is a convolution tile, not the GEMM fallback's
+
+64x64x16 is the GEMM fallback's tile and it is wrong for a convolution, whose M (pixels) is
+10x-1000x its N (channels):
+
+| rule | why |
 | --- | --- |
-| 1x1, 3x3 pad 1, 3x3 stride 2 | the ordinary forward cases |
-| 3x3 dilation 2, pad 2 | taps that skip pixels |
-| 3x5, 1x7, 7x1 filters | `r` and `s` are not interchangeable, and are not square |
-| C = 5, C*R*S = 6 | channel counts that are not multiples of four |
-| batch 2 | the pixel decode spans images |
-| groups = 2, depthwise (groups = C = K) | the filter slice is per group |
-| bias, bias+ReLU, ReLU | epilogue, with the bias on the **channel** axis |
-| 1x1x1x1 | the smallest legal shape |
+| N tile **trimmed** to the channel count (`bn` halves while `bn/2 >= K`) | a 64-wide N tile on a 32-channel layer is half wasted work in every block; on 16 channels, three quarters |
+| M tile 128 on wave64 (gfx803), 64 on wave32 (gfx1031) | 64 lanes already span two output rows per lane at bm=64; wave32 keeps 4x4 = 16 accumulator VGPRs |
+| K step 32 when the reduction is at least that deep | every K step costs index arithmetic per element, so the barrier/address overhead is worth amortising; the B tile is a contiguous slice |
 
-and five mutations, each of which must *change the answer* or the test proves nothing:
+`rllConvLdsBytes()` keeps the staged tiles under 32 kB — half of the 64 kB per CU that both targets
+have — and the tests check that for every arch/tile combination, that a 16-channel layer really
+trims to 16, and that *any* tile computes the same convolution element for element (a tile is a
+partition, not an approximation).
 
-- a transposed filter (`KCSR` read as `KCRS`) — differs whenever `R != S`;
-- a **clamped** border instead of zero padding — the classic silent convolution bug;
-- ignored dilation;
-- the bias rotated (the wrong-axis failure the GEMM fallback had: indexed by row, not channel);
-- shape predicates: an int8 reduction of 4 and 12 is a legal dot4, 6 is refused.
+## Verified on the host — 117 checks
 
-The suite also runs under ASan+UBSan. That is not decoration: the gather reads caller memory at
-computed offsets, and a wrong offset still returns a number, so the sanitizer is the only thing that
+`tests/conv_check.cpp` compares against a **direct convolution in double**, written independently
+of the header's index helpers, and runs under ASan+UBSan: the gather reads caller memory at
+computed offsets and a wrong offset still returns a number, so the sanitizer is the only thing that
 sees it.
+
+| group | cases |
+| --- | --- |
+| forward, NCHW | 1x1, 3x3 pad 1, stride 2, dilation 2, pad 2, 3x5, 1x7, 7x1, C=5, batch 2, groups=2, depthwise, bias, bias+ReLU, ReLU |
+| forward, NHWC | 3x3 pad 1, stride 2, dilation 2, 1x1, C=6, groups=2, depthwise, and a NCHW/NHWC equivalence on permuted data |
+| backward | dgrad and wgrad vs their own double references (incl. stride 2 and NHWC), **plus the adjoint identity** |
+| int8 | the packing predicate on both layouts, grouped and non-multiple-of-4 cases, and the measured index distances |
+| tiles | selection rules, LDS budget, and cross-tile agreement |
+| mutations | transposed filter (with padding exchanged so the shape holds), clamped border, ignored dilation, rotated bias |
+
+The **adjoint identity** is the strongest check here: `<dy, conv(x,w)>` must equal
+`<dgrad(dy,w), x>` and `<wgrad(x,dy), w>` for arbitrary `x` and `dy`. It is exact to rounding, needs
+no step size, and cannot be satisfied by accident — it is the statement that the three passes
+differentiate the same function. It runs at stride 1 and 2, NCHW and NHWC.
+
+Writing the grouped cases was also the way a real bug surfaced: the filter index was computed from
+the *local* channel within the group instead of the global one, so `groups = 2` read the wrong
+filter slice and returned plausible-looking numbers. The reference caught it; nothing else would
+have.
 
 ## What each target can do with it
 
-`tools/arch_caps.py --conv` answers this per arch, from the verified capability table:
+`tools/arch_caps.py --target gfx803 --conv` states this per arch, from the verified capability
+table:
 
 | | gfx803 (Polaris, GCN4) | gfx1031 (Navi 22, RDNA2) |
 | --- | --- | --- |
 | inner product | **scalar `v_mac_f32` only** — no `v_dot4`, no packed fp16, no `v_dot2` | `v_dot4_i32_i8` for int8; `v_dot2_f32_f16` for fp16 |
+| int8 packing | no dot instruction, so packing is moot | NHWC + `C/groups % 4 == 0` → one 32-bit load per dot |
 | byte packing | SDWA reads the gather's bytes in place | SDWA, same |
 | cross-lane sums | DPP | DPP |
 | wavefront | 64 lanes → two output rows per lane on a 64-row tile | 32 lanes → one row per lane, two waves |
 | matrix cores | none, and GEMM-only where they exist | none |
 
-That table is the "hack the silicon" part, and it is also where a claim can go wrong. The plan had a
-real bug while this was being written: `dot2_f16` is a tri-state string (`yes`/`no`/`unverified`)
-and a non-empty string is truthy, so **gfx803 advertised `v_dot2_f32_f16`** — an instruction the
-part does not have. `tests/test_conv_plan.py` now checks the generic form of that mistake: no
-plan may mention an instruction the capability table denies.
+The GCN3 ISA reference (revision 1.1, August 2016) is the primary source for three of those rows:
+`V_MAC_F32` is `D.f = S0.f * S1.f + D.f` (its instruction listing), SDWA is defined as "Sub Dword
+Addressing allows access to bytes and words" of a register (section 1), and the LDS is "64 kB" per
+CU (section 2.3.1 — the budget `rllConvLdsBytes` is written against).
 
-## Honest limits
+That document is **gfx8.0 (GCN3)**, and gfx803 is gfx8.1, so it corroborates the *absence* of every
+`V_DOT*` instruction on the architecture family (the document has none) but does not by itself
+define gfx8.1. The claim that gfx803 has no dot instructions rests on LLVM's feature gating, which
+`docs/isa-dot-matrix.md` records separately. Stating which source proves which half is the point.
 
-- **Nothing here has run on a GPU.** The host checks prove the index arithmetic and the epilogue;
-  they prove nothing about the kernel compiling, its LDS footprint, or its speed. Gate 1.
-- **The int8 convolution buys less than the int8 GEMM.** `v_dot4_i32_i8` wants four factors packed
-  in one dword. In a GEMM those are four consecutive bytes of a row. Here they are four *gathered*
-  values: with a 3x3 filter and S = 3, three taps of one channel plus one of the next — four loads
-  and three shifts. So the win is memory and bandwidth, not instruction count, unless the filter is
-  1xN with N ≥ 4. That is a measurement, not a claim.
-- **No NHWC.** NCHW is what the frameworks hand MIOpen and cuDNN on these targets, and adding a
-  second layout doubles the index cases to verify for a path nothing here calls. Layout conversion
-  belongs to the caller.
-- **No backward pass.** `dgrad`/`wgrad` are the same machinery with the gather transposed; they are
-  not written, and the tile code above is not obviously the right starting point for `wgrad`
-  (which is a large-K reduction, not a large-M one).
-- **No tiling tune.** 64x64x16 with 4x4 per-thread accumulators is the GEMM fallback's tile; a
-  convolution wants a different M:N:K balance (M is huge, K = C*R*S is moderate). Tuning waits for
-  a GPU, per the standing rule that nothing is optimised before it is measured.
+## Remaining limits, and why
 
-## Graph capture
-
-The kernel allocates nothing and touches no stream state, so it is recordable. Unlike the attention
-kernel it *does* use LDS and two `__syncthreads()` — that is staging inside a kernel, not a
-synchronisation between stream operations, and capture does not see it. `docs/graphs.md` records the
-convolution path as capturable for the same reason the GEMM fallback is.
+- **Nothing here has run on a GPU.** The host checks prove the index arithmetic, the tiling
+  partition and the adjointness; they prove nothing about the kernels compiling, their LDS
+  footprint in a real occupancy calculation, or their speed. Gate 1.
+- **No fp16 factor path.** `v_dot2_f32_f16` on gfx1031 and `v_pk_fma_f16` on gfx900/gfx90c are the
+  same loop with a different inner product, and the numerics question (fp16 factors against an
+  fp32 reference) is exactly what `tests/numeric_check.cpp` already covers for GEMM. It waits
+  because the conv kernel needs the packed-*pair* staging the GEMM path has, not because it is
+  unclear.
+- **No double-buffering of the LDS tiles.** Each K step is `stage; barrier; MAC; barrier`, so the
+  gather and the MAC never overlap. That is the single biggest structural win left on both targets
+  and it is a rewrite of the kernel loop, not a flag — it also needs a GPU to prove it is faster.
+- **The tile rules are arithmetic, not measurements.** M is much larger than N in real CNNs; that
+  is why the N tile is trimmed and the M tile grows. Whether 128x32x32 on gfx803 beats 64x64x32 is
+  a question for a stopwatch, and per the standing rule nothing is tuned before it is measured.
+- **No reader for NHWC *weights* in NCHW models.** The filter layout follows the data layout, so a
+  caller converting a model's activations must convert its filters too. That is a one-function
+  transpose in the caller, deliberately not hidden here.

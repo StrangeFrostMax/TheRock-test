@@ -64,6 +64,37 @@ class ThePlanMatchesTheTable(unittest.TestCase):
                 self.assertIn("none", arch_caps.conv_strategy(gfx)["matrix_cores"])
 
 
+class TheFixedLimits(unittest.TestCase):
+    """Two limits were documented as open and are now closed. These tests keep them closed.
+
+    1. "the int8 conv buys less than the int8 GEMM" -- answered by NHWC, where the channel is the
+       innermost dimension, so four reduction steps are four contiguous bytes and v_dot4 packs
+       from one load. The rule is stated per target and must name both layouts and the condition.
+    2. "no NHWC, no dgrad/wgrad" -- both are implemented; the plan must say so rather than leave a
+       reader to assume the forward pass is all there is.
+    """
+
+    def test_int8_packing_rule_is_stated(self) -> None:
+        for gfx, caps in arch_caps.CAPS.items():
+            plan = arch_caps.conv_strategy(gfx)
+            with self.subTest(gfx=gfx):
+                self.assertIn("int8_packing", plan)
+                if caps.dot4_i8:
+                    self.assertIn("NHWC", plan["int8_packing"])
+                    self.assertIn("contiguous", plan["int8_packing"])
+                else:
+                    self.assertIn("moot", plan["int8_packing"])
+
+    def test_layouts_and_passes_are_stated(self) -> None:
+        for gfx in arch_caps.CAPS:
+            plan = arch_caps.conv_strategy(gfx)
+            with self.subTest(gfx=gfx):
+                self.assertIn("NCHW", plan["layouts"])
+                self.assertIn("NHWC", plan["layouts"])
+                for phase in ("forward", "dgrad", "wgrad"):
+                    self.assertIn(phase, plan["passes"])
+
+
 class TheTwoTargets(unittest.TestCase):
     def test_gfx1031_has_the_dot_family(self) -> None:
         plan = arch_caps.conv_strategy("gfx1031")
