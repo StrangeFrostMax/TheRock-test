@@ -24,6 +24,9 @@
 // explicit parameter from the patched call site.
 // ---------------------------------------------------------------------------------------
 
+#include <string>
+#include <type_traits>
+
 #include "non_wmma_dispatch.hpp"
 
 #include "non_wmma_fallback.hpp"
@@ -120,26 +123,82 @@ bool mapEpilogue(rocblaslt_epilogue in, Epilogue& out)
     }
 }
 
-/// True when the current device is one this fallback was written for. Kept as a runtime
-/// check rather than a compile-time #if because one library serves several architectures.
-bool deviceIsLegacyValuTarget()
+/// The VALU-only targets this fallback serves, classified from the *current* device.
+///
+/// The first version hard-coded gfx1031/gfx1030/gfx1032/gfx803 and always queried device 0.
+/// Two consequences, both real: gfx906/gfx900/gfx90c could never use the fallback even though
+/// this project generates logic for them, and a handle on any device other than 0 asked about
+/// the wrong GPU.
+enum class ValuArch
 {
-    static int cached = -1;  // -1 unknown, 0 no, 1 yes
-    if(cached >= 0)
-        return cached == 1;
+    none,
+    gcn4,   // gfx803          : wave64, no packed math, no dot instructions
+    gcn5,   // gfx900/902/90c  : wave64, packed fp16, no dot2
+    gcn51,  // gfx906          : wave64, packed fp16, v_dot2_f32_f16 + int dots
+    rdna1,  // gfx101x         : wave32, packed fp16, dot instructions
+    rdna2,  // gfx103x         : wave32, packed fp16, dot instructions
+};
+
+ValuArch classifyArch(const std::string& arch)
+{
+    auto starts = [&arch](const char* prefix) { return arch.rfind(prefix, 0) == 0; };
+    if(starts("gfx803"))
+        return ValuArch::gcn4;
+    if(starts("gfx900") || starts("gfx902") || starts("gfx90c"))
+        return ValuArch::gcn5;
+    if(starts("gfx906"))
+        return ValuArch::gcn51;
+    if(starts("gfx1010") || starts("gfx1011") || starts("gfx1012") || starts("gfx1013"))
+        return ValuArch::rdna1;
+    if(starts("gfx1030") || starts("gfx1031") || starts("gfx1032") || starts("gfx1033")
+       || starts("gfx1034") || starts("gfx1035"))
+        return ValuArch::rdna2;
+    return ValuArch::none;
+}
+
+/// Cached per device index, so a multi-GPU handle sees the right answer for each GPU.
+ValuArch archForDevice(int device)
+{
+    struct Entry
+    {
+        int      device = -1;
+        ValuArch arch   = ValuArch::none;
+    };
+    static Entry cache[16];
+
+    if(device < 0)
+        return ValuArch::none;
+    if(device < 16 && cache[device].device == device)
+        return cache[device].arch;
 
     hipDeviceProp_t props{};
-    if(hipGetDeviceProperties(&props, 0) != hipSuccess)
-    {
-        cached = 0;
-        return false;
-    }
-    std::string arch(props.gcnArchName);
-    cached = (arch.rfind("gfx1031", 0) == 0 || arch.rfind("gfx803", 0) == 0
-              || arch.rfind("gfx1030", 0) == 0 || arch.rfind("gfx1032", 0) == 0)
-                 ? 1
-                 : 0;
-    return cached == 1;
+    ValuArch        result = ValuArch::none;
+    if(hipGetDeviceProperties(&props, device) == hipSuccess)
+        result = classifyArch(std::string(props.gcnArchName));
+
+    if(device < 16)
+        cache[device] = Entry{device, result};
+    return result;
+}
+
+ValuArch currentArch()
+{
+    int device = 0;
+    if(hipGetDevice(&device) != hipSuccess)
+        return ValuArch::none;
+    return archForDevice(device);
+}
+
+bool deviceIsLegacyValuTarget()
+{
+    return currentArch() != ValuArch::none;
+}
+
+/// ISA 10.3.0 (gfx1030/gfx1031) enables LLVM's Dot10, so v_dot2_f32_f16 is available; gfx906
+/// has it too, gfx900/gfx803 do not. This decides which fp16 kernel is launched.
+bool archHasDot2(ValuArch arch)
+{
+    return arch == ValuArch::gcn51 || arch == ValuArch::rdna1 || arch == ValuArch::rdna2;
 }
 
 template <typename TIn, typename TOut>
@@ -179,6 +238,36 @@ bool launchTyped(const void*             A,
 
     dim3 grid(gridX, gridY, gridZ);
     dim3 block(256);
+
+    // fp16 inputs on a dot2-capable device take the packed kernel; everything else takes the
+    // fp32-accumulate kernel. Selected by template value, so no runtime branch reaches the GPU.
+    const bool usePacked = std::is_same<TIn, __half>::value && archHasDot2(currentArch());
+    if(usePacked)
+    {
+        gemmEpilogueKernelH<TOut, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
+            reinterpret_cast<const __half*>(A),
+            reinterpret_cast<const __half*>(B),
+            static_cast<const TOut*>(C),
+            static_cast<TOut*>(D),
+            static_cast<const TOut*>(bias),
+            static_cast<int>(m),
+            static_cast<int>(n),
+            static_cast<int>(k),
+            static_cast<int>(lda),
+            static_cast<int>(ldb),
+            static_cast<int>(ldc),
+            static_cast<int>(ldd),
+            transA,
+            transB,
+            alpha,
+            beta,
+            epilogue,
+            static_cast<long long>(batchStrideA),
+            static_cast<long long>(batchStrideB),
+            static_cast<long long>(batchStrideC),
+            static_cast<long long>(batchStrideD));
+        return hipPeekAtLastError() == hipSuccess;
+    }
 
     gemmEpilogueKernel<TIn, TOut, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
         static_cast<const TIn*>(A),
@@ -222,14 +311,6 @@ void resetStats()
     gDispatched.store(0);
     gRejected.store(0);
     gGemm.store(0);
-}
-
-unsigned int sharedMemBytesForTile(int blockM, int blockN, int blockK)
-{
-    if(blockM != kBlockM || blockN != kBlockN || blockK != kBlockK)
-        return 0;
-    return static_cast<unsigned int>((kBlockM * (kBlockK + 1) + kBlockK * (kBlockN + 1))
-                                    * sizeof(float));
 }
 
 bool tryDispatch(rocblaslt_handle        handle,

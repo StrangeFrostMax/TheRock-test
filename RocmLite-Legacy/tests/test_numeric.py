@@ -24,6 +24,7 @@ CASES = (
     # (source, extra flags, what it verifies)
     ("numeric_check.cpp", [], "fp8/bf16/double-float/2:4 codecs vs independent references"),
     ("wmma_check.cpp", ["-DROCMLITE_WMMA_HOST_MODE"], "WMMA-over-VALU tile algorithm vs a reference GEMM"),
+    ("kernel_model_check.cpp", [], "fp16 dot2 staging/pairing model, including a mutation check"),
 )
 
 
@@ -62,6 +63,9 @@ class FallbackCompileTests(unittest.TestCase):
         run = self._build_and_run("wmma_check.cpp", ["-DROCMLITE_WMMA_HOST_MODE"])
         count = int(run.stdout.strip().split(":")[1].split()[0])
         self.assertGreaterEqual(count, 6, "wmma suite lost checks")
+        run = self._build_and_run("kernel_model_check.cpp", [])
+        count = int(run.stdout.strip().split(":")[1].split()[0])
+        self.assertGreaterEqual(count, 15, "kernel model suite lost checks")
 
     def test_headers_are_ascii(self):
         """Cheap guard: a stray non-ASCII byte in a kernel header is a nasty surprise."""

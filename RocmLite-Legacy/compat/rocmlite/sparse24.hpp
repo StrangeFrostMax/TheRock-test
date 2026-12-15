@@ -53,7 +53,15 @@ inline bool sparse24_compress(const float* dense, int k, float* packed, uint8_t*
     return true;
 }
 
-inline void sparse24_decompress(const float* packed, const uint8_t* meta, int k, float* dense) noexcept {
+// Expand back to dense. Returns false if the metadata is malformed: a group whose mask does
+// not have exactly two bits set would otherwise make us consume more packed values than exist
+// and read past the end of the buffer. Validation is not optional here - metadata arrives from
+// a file or another library, not from this function.
+inline bool sparse24_decompress(const float* packed, const uint8_t* meta, int k, float* dense) noexcept {
+    if (k % 4 != 0) return false;
+    for (int g = 0; g < k / 4; ++g) {
+        if (sparse24_count_bits(static_cast<uint8_t>(meta[g] & 0x0F)) != 2) return false;
+    }
     int in = 0;
     for (int g = 0; g < k / 4; ++g) {
         const uint8_t mask = meta[g];
@@ -61,12 +69,18 @@ inline void sparse24_decompress(const float* packed, const uint8_t* meta, int k,
             dense[g * 4 + j] = (mask & (1u << j)) ? packed[in++] : 0.0f;
         }
     }
+    return true;
 }
 
-// Reference kernel: y[0] = sum_k dense[k] * x[k], i.e. the math a sparse GEMM must reproduce
+// Reference kernel: out = sum_k dense[k] * x[k], i.e. the math a sparse GEMM must reproduce
 // once the tile has been expanded. Kept here so the device path and the CPU check share one
-// definition of "correct".
-inline float sparse24_dot(const float* packed, const uint8_t* meta, const float* x, int k) noexcept {
+// definition of "correct". Returns false on malformed metadata rather than reading past the
+// packed buffer.
+inline bool sparse24_dot(const float* packed, const uint8_t* meta, const float* x, int k, float* out) noexcept {
+    if (k % 4 != 0 || out == nullptr) return false;
+    for (int g = 0; g < k / 4; ++g) {
+        if (sparse24_count_bits(static_cast<uint8_t>(meta[g] & 0x0F)) != 2) return false;
+    }
     float acc = 0.0f;
     int in = 0;
     for (int g = 0; g < k / 4; ++g) {
@@ -75,7 +89,8 @@ inline float sparse24_dot(const float* packed, const uint8_t* meta, const float*
             if (mask & (1u << j)) acc = std::fmaf(packed[in++], x[g * 4 + j], acc);
         }
     }
-    return acc;
+    *out = acc;
+    return true;
 }
 
 }  // namespace rocmlite

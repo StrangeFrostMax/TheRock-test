@@ -79,9 +79,22 @@ class ArchCapsTests(unittest.TestCase):
             )
         self.assertEqual(arch_caps.bytecode_strategy("nope", "gfx1031")["verdict"], "unknown target")
 
+    def test_dot_instructions_follow_the_llvm_feature_table(self):
+        """Dot10 (fp16 dot2) and Dot7/Dot1 (int dot4) are in ISA 10.3.0; gfx900 has none."""
+        self.assertEqual(arch_caps.CAPS["gfx1031"].dot2_f16, "yes")
+        self.assertTrue(arch_caps.CAPS["gfx1031"].dot4_i8)
+        self.assertEqual(arch_caps.CAPS["gfx1030"].dot2_f16, "yes")
+        self.assertEqual(arch_caps.CAPS["gfx906"].dot2_f16, "yes")
+        self.assertEqual(arch_caps.CAPS["gfx900"].dot2_f16, "no")
+        self.assertFalse(arch_caps.CAPS["gfx900"].dot4_i8)
+        self.assertEqual(arch_caps.CAPS["gfx803"].dot2_f16, "no")
+
     def test_unverified_capabilities_are_flagged(self):
-        self.assertIn("dot2_f16", arch_caps.CAPS["gfx1031"].uncertain)
-        self.assertIn("NOT asserted", arch_caps.report("gfx1031"))
+        # gfx1010 (RDNA1) is not in the fetched LLVM table as a checked ISA revision, so it
+        # stays stamped unverified; gfx1031 no longer is.
+        self.assertIn("dot2_f16", arch_caps.CAPS["gfx1010"].uncertain)
+        self.assertNotIn("dot2_f16", arch_caps.CAPS["gfx1031"].uncertain)
+        self.assertIn("NOT asserted", arch_caps.report("gfx1010"))
 
     def test_verify_against_synthetic_slice(self):
         with tempfile.TemporaryDirectory() as tmp:

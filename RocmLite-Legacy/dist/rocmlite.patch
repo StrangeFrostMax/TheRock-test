@@ -21464,7 +21464,7 @@ diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_di
 new file mode 100644
 --- /dev/null
 +++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.cpp
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,434 @@
 +// Copyright Advanced Micro Devices, Inc., or its affiliates.
 +// SPDX-License-Identifier: MIT
 +//
@@ -21490,6 +21490,9 @@ new file mode 100644
 +// Everything else (dtypes, leading dims, batch strides, alpha/beta, stream) arrives as an
 +// explicit parameter from the patched call site.
 +// ---------------------------------------------------------------------------------------
++
++#include <string>
++#include <type_traits>
 +
 +#include "non_wmma_dispatch.hpp"
 +
@@ -21587,26 +21590,82 @@ new file mode 100644
 +    }
 +}
 +
-+/// True when the current device is one this fallback was written for. Kept as a runtime
-+/// check rather than a compile-time #if because one library serves several architectures.
-+bool deviceIsLegacyValuTarget()
++/// The VALU-only targets this fallback serves, classified from the *current* device.
++///
++/// The first version hard-coded gfx1031/gfx1030/gfx1032/gfx803 and always queried device 0.
++/// Two consequences, both real: gfx906/gfx900/gfx90c could never use the fallback even though
++/// this project generates logic for them, and a handle on any device other than 0 asked about
++/// the wrong GPU.
++enum class ValuArch
 +{
-+    static int cached = -1;  // -1 unknown, 0 no, 1 yes
-+    if(cached >= 0)
-+        return cached == 1;
++    none,
++    gcn4,   // gfx803          : wave64, no packed math, no dot instructions
++    gcn5,   // gfx900/902/90c  : wave64, packed fp16, no dot2
++    gcn51,  // gfx906          : wave64, packed fp16, v_dot2_f32_f16 + int dots
++    rdna1,  // gfx101x         : wave32, packed fp16, dot instructions
++    rdna2,  // gfx103x         : wave32, packed fp16, dot instructions
++};
++
++ValuArch classifyArch(const std::string& arch)
++{
++    auto starts = [&arch](const char* prefix) { return arch.rfind(prefix, 0) == 0; };
++    if(starts("gfx803"))
++        return ValuArch::gcn4;
++    if(starts("gfx900") || starts("gfx902") || starts("gfx90c"))
++        return ValuArch::gcn5;
++    if(starts("gfx906"))
++        return ValuArch::gcn51;
++    if(starts("gfx1010") || starts("gfx1011") || starts("gfx1012") || starts("gfx1013"))
++        return ValuArch::rdna1;
++    if(starts("gfx1030") || starts("gfx1031") || starts("gfx1032") || starts("gfx1033")
++       || starts("gfx1034") || starts("gfx1035"))
++        return ValuArch::rdna2;
++    return ValuArch::none;
++}
++
++/// Cached per device index, so a multi-GPU handle sees the right answer for each GPU.
++ValuArch archForDevice(int device)
++{
++    struct Entry
++    {
++        int      device = -1;
++        ValuArch arch   = ValuArch::none;
++    };
++    static Entry cache[16];
++
++    if(device < 0)
++        return ValuArch::none;
++    if(device < 16 && cache[device].device == device)
++        return cache[device].arch;
 +
 +    hipDeviceProp_t props{};
-+    if(hipGetDeviceProperties(&props, 0) != hipSuccess)
-+    {
-+        cached = 0;
-+        return false;
-+    }
-+    std::string arch(props.gcnArchName);
-+    cached = (arch.rfind("gfx1031", 0) == 0 || arch.rfind("gfx803", 0) == 0
-+              || arch.rfind("gfx1030", 0) == 0 || arch.rfind("gfx1032", 0) == 0)
-+                 ? 1
-+                 : 0;
-+    return cached == 1;
++    ValuArch        result = ValuArch::none;
++    if(hipGetDeviceProperties(&props, device) == hipSuccess)
++        result = classifyArch(std::string(props.gcnArchName));
++
++    if(device < 16)
++        cache[device] = Entry{device, result};
++    return result;
++}
++
++ValuArch currentArch()
++{
++    int device = 0;
++    if(hipGetDevice(&device) != hipSuccess)
++        return ValuArch::none;
++    return archForDevice(device);
++}
++
++bool deviceIsLegacyValuTarget()
++{
++    return currentArch() != ValuArch::none;
++}
++
++/// ISA 10.3.0 (gfx1030/gfx1031) enables LLVM's Dot10, so v_dot2_f32_f16 is available; gfx906
++/// has it too, gfx900/gfx803 do not. This decides which fp16 kernel is launched.
++bool archHasDot2(ValuArch arch)
++{
++    return arch == ValuArch::gcn51 || arch == ValuArch::rdna1 || arch == ValuArch::rdna2;
 +}
 +
 +template <typename TIn, typename TOut>
@@ -21646,6 +21705,36 @@ new file mode 100644
 +
 +    dim3 grid(gridX, gridY, gridZ);
 +    dim3 block(256);
++
++    // fp16 inputs on a dot2-capable device take the packed kernel; everything else takes the
++    // fp32-accumulate kernel. Selected by template value, so no runtime branch reaches the GPU.
++    const bool usePacked = std::is_same<TIn, __half>::value && archHasDot2(currentArch());
++    if(usePacked)
++    {
++        gemmEpilogueKernelH<TOut, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
++            reinterpret_cast<const __half*>(A),
++            reinterpret_cast<const __half*>(B),
++            static_cast<const TOut*>(C),
++            static_cast<TOut*>(D),
++            static_cast<const TOut*>(bias),
++            static_cast<int>(m),
++            static_cast<int>(n),
++            static_cast<int>(k),
++            static_cast<int>(lda),
++            static_cast<int>(ldb),
++            static_cast<int>(ldc),
++            static_cast<int>(ldd),
++            transA,
++            transB,
++            alpha,
++            beta,
++            epilogue,
++            static_cast<long long>(batchStrideA),
++            static_cast<long long>(batchStrideB),
++            static_cast<long long>(batchStrideC),
++            static_cast<long long>(batchStrideD));
++        return hipPeekAtLastError() == hipSuccess;
++    }
 +
 +    gemmEpilogueKernel<TIn, TOut, kBlockM, kBlockN, kBlockK><<<grid, block, 0, stream>>>(
 +        static_cast<const TIn*>(A),
@@ -21689,14 +21778,6 @@ new file mode 100644
 +    gDispatched.store(0);
 +    gRejected.store(0);
 +    gGemm.store(0);
-+}
-+
-+unsigned int sharedMemBytesForTile(int blockM, int blockN, int blockK)
-+{
-+    if(blockM != kBlockM || blockN != kBlockN || blockK != kBlockK)
-+        return 0;
-+    return static_cast<unsigned int>((kBlockM * (kBlockK + 1) + kBlockK * (kBlockN + 1))
-+                                    * sizeof(float));
 +}
 +
 +bool tryDispatch(rocblaslt_handle        handle,
@@ -21822,7 +21903,7 @@ diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_di
 new file mode 100644
 --- /dev/null
 +++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_dispatch.hpp
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,83 @@
 +// Copyright Advanced Micro Devices, Inc., or its affiliates.
 +// SPDX-License-Identifier: MIT
 +//
@@ -21874,10 +21955,6 @@ new file mode 100644
 +Stats stats();
 +void  resetStats();
 +
-+/// Bytes of LDS the chosen tile needs; exposed for the host-side occupancy sanity check
-+/// in gate 2. Returns 0 for a tile configuration the fallback does not have.
-+unsigned int sharedMemBytesForTile(int blockM, int blockN, int blockK);
-+
 +bool tryDispatch(rocblaslt_handle        handle,
 +                 rocblaslt_matmul_desc   matmul_descr,
 +                 const void*             A,
@@ -21914,7 +21991,7 @@ diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_fa
 new file mode 100644
 --- /dev/null
 +++ b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/non_wmma_fallback.hpp
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,469 @@
 +// Copyright Advanced Micro Devices, Inc., or its affiliates.
 +// SPDX-License-Identifier: MIT
 +//
@@ -21943,10 +22020,10 @@ new file mode 100644
 +//     trick that breaks silently when a variant is added.
 +//   * beta != 0 with a null C is rejected by the dispatcher, not silently treated as 0.
 +//
-+// fp16 packed math: `RLL_ENABLE_DOT2` selects the `v_dot2_f32_f16` inner product on
-+// gfx10.3 (half2 LDS, float accumulate). It is off by default because the instruction
-+// spelling needs to be accepted by the toolchain in use; the default path accumulates in
-+// fp32 from unpacked halves and is correct on every target.
++// fp16 inner product: two kernels. The generic one accumulates in fp32 from unpacked halves
++// and is correct everywhere; the packed one feeds half2 pairs to `v_dot2_f32_f16` where the
++// ISA has it (LLVM FeatureDot10Insts: gfx906, gfx10.x, gfx11.x) and the dispatcher picks it by
++// asking the device, not by a compile-time switch - one fat binary serves several targets.
 +
 +#pragma once
 +
@@ -22063,6 +22140,39 @@ new file mode 100644
 +    return hip_bfloat16(v);
 +}
 +#endif
++
++// ------------------------------------------------------------------ dot2 primitive
++
++// `v_dot2_f32_f16` / `v_dot2acc_f32_f16` is gated on LLVM's `FeatureDot10Insts`, and
++// FeatureISAVersion10_3_0 (which gfx1030 *and* gfx1031 share) enables Dot1/Dot2/Dot5/Dot6/
++// Dot7/Dot10. So RDNA2 does have the instruction - and the clang builtin that emits it is
++// `__builtin_amdgcn_fdot2(half2, half2, float, clamp)`. (An older revision of this file called
++// `__builtin_amdgcn_fdot2_f32_f16`, which does not exist: that name appears nowhere in
++// clang's builtin table. The path could not have compiled.)
++//
++// The helper keeps the instruction optional at compile time so the same source builds for
++// gfx803 (no dot2) and gfx1031 (dot2), which matters because one fat binary serves many
++// targets: each device image resolves this independently.
++#if defined(__has_builtin)
++#if __has_builtin(__builtin_amdgcn_fdot2)
++#define RLL_HAVE_AMDGPU_FDOT2 1
++#endif
++#endif
++#ifndef RLL_HAVE_AMDGPU_FDOT2
++#define RLL_HAVE_AMDGPU_FDOT2 0
++#endif
++
++__device__ __forceinline__ float rllFdot2(const __half2 a, const __half2 b, float acc)
++{
++#if RLL_HAVE_AMDGPU_FDOT2
++    return __builtin_amdgcn_fdot2(a, b, acc, false);
++#else
++    // Two FMAs, in the same order the instruction would sum them.
++    const float2 af = __half22float2(a);
++    const float2 bf = __half22float2(b);
++    return fmaf(af.x, bf.x, fmaf(af.y, bf.y, acc));
++#endif
++}
 +
 +// ------------------------------------------------------------------ the kernel
 +
@@ -22206,9 +22316,21 @@ new file mode 100644
 +
 +// ------------------------------------------------------------------ fp16 dot2 variant
 +
-+#if defined(RLL_ENABLE_DOT2)
-+// Same tiling, but LDS holds __half and the inner product is v_dot2_f32_f16. Only valid
-+// where the ISA has the instruction (gfx10.3 / gfx11) — the dispatcher gates on that.
++// ------------------------------------------------------------------ fp16 dot2 variant
++//
++// Two defects in the first draft of this kernel, both fixed here:
++//
++//  1. it packed B along N (`&sB[k][tx * TN + n]` reinterpreted as __half2), so the pair fed to
++//     the dot product was (B[k][c], B[k][c+1]) instead of (B[k][c], B[k+1][c]). The dot was
++//     summing the wrong operands - a wrong answer, not a slow one. B is now staged transposed
++//     (sBt[n][k] = B[k][n]) so the two halves of a register are two consecutive K values.
++//  2. for odd `n` that address is 2-byte aligned and the __half2 load is unaligned: illegal in
++//     LDS. With the transposed staging and an even K step, every packed load is 4-byte aligned
++//     (row stride BLOCK_K + 2 halves = even number of halves).
++//
++// No #if guards the whole kernel any more: rllFdot2 degrades to two FMAs where the instruction
++// does not exist, so this always compiles and the dispatcher picks it only on dot2-capable
++// hardware.
 +template <typename TOut, int BLOCK_M, int BLOCK_N, int BLOCK_K>
 +__global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restrict__ A,
 +                                                           const __half* __restrict__ B,
@@ -22236,11 +22358,14 @@ new file mode 100644
 +    constexpr int TM      = 4;
 +    constexpr int TN      = 4;
 +
-+    // Packed as half2 columns: BLOCK_K must be even for the pair-wise load.
++    // Packed as half2 along K: BLOCK_K must be even, and the padded stride must stay even so
++    // every pair load is 4-byte aligned.
 +    static_assert(BLOCK_K % 2 == 0, "dot2 path needs an even K step");
++    static_assert((BLOCK_K + 2) % 2 == 0, "padded K stride must stay 4-byte aligned");
++    static_assert(BLOCK_M == TM * 16 && BLOCK_N == TN * 16, "16x16 thread grid must cover the tile");
 +
-+    __shared__ __half sA[BLOCK_M][BLOCK_K + 2];
-+    __shared__ __half sB[BLOCK_K][BLOCK_N + 2];
++    __shared__ __half sA[BLOCK_M][BLOCK_K + 2];    // A[row][k]
++    __shared__ __half sBt[BLOCK_N][BLOCK_K + 2];   // B transposed: sBt[col][k] == B[k][col]
 +
 +    const int batch = blockIdx.z;
 +    const __half* Ab = A + batch * strideA;
@@ -22264,6 +22389,7 @@ new file mode 100644
 +
 +    for(int kTile = 0; kTile < K; kTile += BLOCK_K)
 +    {
++        // A tile: BLOCK_M x BLOCK_K
 +        for(int idx = tid; idx < BLOCK_M * BLOCK_K; idx += THREADS)
 +        {
 +            const int r  = idx / BLOCK_K;
@@ -22274,20 +22400,21 @@ new file mode 100644
 +                               ? (transA ? Ab[gc * lda + gr] : Ab[gr * lda + gc])
 +                               : __float2half_rn(0.0f);
 +        }
++        // B tile, transposed on the way in: index by (column, k).
 +        for(int idx = tid; idx < BLOCK_K * BLOCK_N; idx += THREADS)
 +        {
-+            const int r  = idx / BLOCK_N;
-+            const int c  = idx % BLOCK_N;
++            const int r  = idx / BLOCK_N;   // k within the tile
++            const int c  = idx % BLOCK_N;   // column within the tile
 +            const int gr = kTile + r;
 +            const int gc = colBase + c;
-+            sB[r][c]     = (gr < K && gc < N)
++            sBt[c][r]    = (gr < K && gc < N)
 +                               ? (transB ? Bb[gc * ldb + gr] : Bb[gr * ldb + gc])
 +                               : __float2half_rn(0.0f);
 +        }
 +
 +        __syncthreads();
 +
-+        // K in pairs: two halves of A times two of B, accumulated into f32 lanes.
++        // K in pairs, both operands packed along K.
 +#pragma unroll 2
 +        for(int k = 0; k < BLOCK_K; k += 2)
 +        {
@@ -22298,13 +22425,13 @@ new file mode 100644
 +                aReg[m] = *reinterpret_cast<const __half2*>(&sA[ty * TM + m][k]);
 +#pragma unroll
 +            for(int n = 0; n < TN; ++n)
-+                bReg[n] = *reinterpret_cast<const __half2*>(&sB[k][tx * TN + n]);
++                bReg[n] = *reinterpret_cast<const __half2*>(&sBt[tx * TN + n][k]);
 +
 +#pragma unroll
 +            for(int m = 0; m < TM; ++m)
 +#pragma unroll
 +                for(int n = 0; n < TN; ++n)
-+                    acc[m][n] = __builtin_amdgcn_fdot2_f32_f16(aReg[m], bReg[n], acc[m][n], false);
++                    acc[m][n] = rllFdot2(aReg[m], bReg[n], acc[m][n]);
 +        }
 +
 +        __syncthreads();
@@ -22332,7 +22459,6 @@ new file mode 100644
 +        }
 +    }
 +}
-+#endif  // RLL_ENABLE_DOT2
 +
 +}  // namespace rocblaslt_nonwmma
 diff --git a/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/rocblaslt_mat.cpp b/projects/hipblaslt/library/src/amd_detail/rocblaslt/src/rocblaslt_mat.cpp

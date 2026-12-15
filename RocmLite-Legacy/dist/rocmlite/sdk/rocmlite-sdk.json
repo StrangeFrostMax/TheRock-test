@@ -113,10 +113,10 @@
       "gfx1031": "native"
     },
     "dot2_f16": {
-      "gfx1031": "emulated"
+      "gfx1031": "native"
     },
     "dot4_i8": {
-      "gfx1031": "emulated"
+      "gfx1031": "native"
     },
     "fp8": {
       "gfx1031": "emulated"

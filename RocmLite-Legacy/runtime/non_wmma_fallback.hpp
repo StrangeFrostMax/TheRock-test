@@ -26,10 +26,10 @@
 //     trick that breaks silently when a variant is added.
 //   * beta != 0 with a null C is rejected by the dispatcher, not silently treated as 0.
 //
-// fp16 packed math: `RLL_ENABLE_DOT2` selects the `v_dot2_f32_f16` inner product on
-// gfx10.3 (half2 LDS, float accumulate). It is off by default because the instruction
-// spelling needs to be accepted by the toolchain in use; the default path accumulates in
-// fp32 from unpacked halves and is correct on every target.
+// fp16 inner product: two kernels. The generic one accumulates in fp32 from unpacked halves
+// and is correct everywhere; the packed one feeds half2 pairs to `v_dot2_f32_f16` where the
+// ISA has it (LLVM FeatureDot10Insts: gfx906, gfx10.x, gfx11.x) and the dispatcher picks it by
+// asking the device, not by a compile-time switch - one fat binary serves several targets.
 
 #pragma once
 
@@ -146,6 +146,39 @@ __device__ __forceinline__ hip_bfloat16 rllFromFloat<hip_bfloat16>(float v)
     return hip_bfloat16(v);
 }
 #endif
+
+// ------------------------------------------------------------------ dot2 primitive
+
+// `v_dot2_f32_f16` / `v_dot2acc_f32_f16` is gated on LLVM's `FeatureDot10Insts`, and
+// FeatureISAVersion10_3_0 (which gfx1030 *and* gfx1031 share) enables Dot1/Dot2/Dot5/Dot6/
+// Dot7/Dot10. So RDNA2 does have the instruction - and the clang builtin that emits it is
+// `__builtin_amdgcn_fdot2(half2, half2, float, clamp)`. (An older revision of this file called
+// `__builtin_amdgcn_fdot2_f32_f16`, which does not exist: that name appears nowhere in
+// clang's builtin table. The path could not have compiled.)
+//
+// The helper keeps the instruction optional at compile time so the same source builds for
+// gfx803 (no dot2) and gfx1031 (dot2), which matters because one fat binary serves many
+// targets: each device image resolves this independently.
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_amdgcn_fdot2)
+#define RLL_HAVE_AMDGPU_FDOT2 1
+#endif
+#endif
+#ifndef RLL_HAVE_AMDGPU_FDOT2
+#define RLL_HAVE_AMDGPU_FDOT2 0
+#endif
+
+__device__ __forceinline__ float rllFdot2(const __half2 a, const __half2 b, float acc)
+{
+#if RLL_HAVE_AMDGPU_FDOT2
+    return __builtin_amdgcn_fdot2(a, b, acc, false);
+#else
+    // Two FMAs, in the same order the instruction would sum them.
+    const float2 af = __half22float2(a);
+    const float2 bf = __half22float2(b);
+    return fmaf(af.x, bf.x, fmaf(af.y, bf.y, acc));
+#endif
+}
 
 // ------------------------------------------------------------------ the kernel
 
@@ -289,9 +322,21 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernel(const TIn* __restrict_
 
 // ------------------------------------------------------------------ fp16 dot2 variant
 
-#if defined(RLL_ENABLE_DOT2)
-// Same tiling, but LDS holds __half and the inner product is v_dot2_f32_f16. Only valid
-// where the ISA has the instruction (gfx10.3 / gfx11) — the dispatcher gates on that.
+// ------------------------------------------------------------------ fp16 dot2 variant
+//
+// Two defects in the first draft of this kernel, both fixed here:
+//
+//  1. it packed B along N (`&sB[k][tx * TN + n]` reinterpreted as __half2), so the pair fed to
+//     the dot product was (B[k][c], B[k][c+1]) instead of (B[k][c], B[k+1][c]). The dot was
+//     summing the wrong operands - a wrong answer, not a slow one. B is now staged transposed
+//     (sBt[n][k] = B[k][n]) so the two halves of a register are two consecutive K values.
+//  2. for odd `n` that address is 2-byte aligned and the __half2 load is unaligned: illegal in
+//     LDS. With the transposed staging and an even K step, every packed load is 4-byte aligned
+//     (row stride BLOCK_K + 2 halves = even number of halves).
+//
+// No #if guards the whole kernel any more: rllFdot2 degrades to two FMAs where the instruction
+// does not exist, so this always compiles and the dispatcher picks it only on dot2-capable
+// hardware.
 template <typename TOut, int BLOCK_M, int BLOCK_N, int BLOCK_K>
 __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restrict__ A,
                                                            const __half* __restrict__ B,
@@ -319,11 +364,14 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
     constexpr int TM      = 4;
     constexpr int TN      = 4;
 
-    // Packed as half2 columns: BLOCK_K must be even for the pair-wise load.
+    // Packed as half2 along K: BLOCK_K must be even, and the padded stride must stay even so
+    // every pair load is 4-byte aligned.
     static_assert(BLOCK_K % 2 == 0, "dot2 path needs an even K step");
+    static_assert((BLOCK_K + 2) % 2 == 0, "padded K stride must stay 4-byte aligned");
+    static_assert(BLOCK_M == TM * 16 && BLOCK_N == TN * 16, "16x16 thread grid must cover the tile");
 
-    __shared__ __half sA[BLOCK_M][BLOCK_K + 2];
-    __shared__ __half sB[BLOCK_K][BLOCK_N + 2];
+    __shared__ __half sA[BLOCK_M][BLOCK_K + 2];    // A[row][k]
+    __shared__ __half sBt[BLOCK_N][BLOCK_K + 2];   // B transposed: sBt[col][k] == B[k][col]
 
     const int batch = blockIdx.z;
     const __half* Ab = A + batch * strideA;
@@ -347,6 +395,7 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
 
     for(int kTile = 0; kTile < K; kTile += BLOCK_K)
     {
+        // A tile: BLOCK_M x BLOCK_K
         for(int idx = tid; idx < BLOCK_M * BLOCK_K; idx += THREADS)
         {
             const int r  = idx / BLOCK_K;
@@ -357,20 +406,21 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
                                ? (transA ? Ab[gc * lda + gr] : Ab[gr * lda + gc])
                                : __float2half_rn(0.0f);
         }
+        // B tile, transposed on the way in: index by (column, k).
         for(int idx = tid; idx < BLOCK_K * BLOCK_N; idx += THREADS)
         {
-            const int r  = idx / BLOCK_N;
-            const int c  = idx % BLOCK_N;
+            const int r  = idx / BLOCK_N;   // k within the tile
+            const int c  = idx % BLOCK_N;   // column within the tile
             const int gr = kTile + r;
             const int gc = colBase + c;
-            sB[r][c]     = (gr < K && gc < N)
+            sBt[c][r]    = (gr < K && gc < N)
                                ? (transB ? Bb[gc * ldb + gr] : Bb[gr * ldb + gc])
                                : __float2half_rn(0.0f);
         }
 
         __syncthreads();
 
-        // K in pairs: two halves of A times two of B, accumulated into f32 lanes.
+        // K in pairs, both operands packed along K.
 #pragma unroll 2
         for(int k = 0; k < BLOCK_K; k += 2)
         {
@@ -381,13 +431,13 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
                 aReg[m] = *reinterpret_cast<const __half2*>(&sA[ty * TM + m][k]);
 #pragma unroll
             for(int n = 0; n < TN; ++n)
-                bReg[n] = *reinterpret_cast<const __half2*>(&sB[k][tx * TN + n]);
+                bReg[n] = *reinterpret_cast<const __half2*>(&sBt[tx * TN + n][k]);
 
 #pragma unroll
             for(int m = 0; m < TM; ++m)
 #pragma unroll
                 for(int n = 0; n < TN; ++n)
-                    acc[m][n] = __builtin_amdgcn_fdot2_f32_f16(aReg[m], bReg[n], acc[m][n], false);
+                    acc[m][n] = rllFdot2(aReg[m], bReg[n], acc[m][n]);
         }
 
         __syncthreads();
@@ -415,6 +465,5 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
         }
     }
 }
-#endif  // RLL_ENABLE_DOT2
 
 }  // namespace rocblaslt_nonwmma

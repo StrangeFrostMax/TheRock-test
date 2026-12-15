@@ -37,7 +37,7 @@ class Caps:
     family: str
     wave: int
     packed_f16: bool          # v_pk_*_f16 family: 2x fp16 math rate
-    dot2_f16: str             # "yes" | "no" | "unverified"
+    dot2_f16: str             # "yes" | "no" | "unverified" (LLVM FeatureDot10Insts)
     dot4_i8: bool             # v_dot4_i32_i8 / v_dot8_i32_i4 (dp4a-style)
     mfma: bool                # CDNA matrix cores
     wmma: bool                # RDNA3+ wave-matrix cores
@@ -45,7 +45,7 @@ class Caps:
     flat_scratch: str         # "absolute" | "offset"
     fp16_storage: bool = True
     note: str = ""
-    source: str = "LLVM AMDGPUUsage + ISA docs"
+    source: str = "LLVM GCNFeatures.td FeatureISAVersion* + VOP3PInstructions.td predicates"
     #: capability facts this row does not claim to know
     uncertain: tuple = field(default_factory=tuple)
 
@@ -133,8 +133,8 @@ CAPS: Dict[str, Caps] = {
         family="RDNA2",
         wave=32,
         packed_f16=True,
-        dot2_f16="unverified",
-        dot4_i8=False,
+        dot2_f16="yes",
+        dot4_i8=True,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
@@ -143,25 +143,25 @@ CAPS: Dict[str, Caps] = {
             "Navi 21. The stepping that stock hipBLASLt code objects are compiled for, "
             "which makes gfx1030 -> gfx1031 the one place re-targeting is legitimate."
         ),
-        uncertain=("dot2_f16",),
     ),
     "gfx1031": Caps(
         gfx="gfx1031",
         family="RDNA2",
         wave=32,
         packed_f16=True,
-        dot2_f16="unverified",
-        dot4_i8=False,
+        dot2_f16="yes",
+        dot4_i8=True,
         mfma=False,
         wmma=False,
         pcie_atomics="yes",
         flat_scratch="absolute",
         note=(
-            "Navi 22 / RX 6700 XT. ISA 10.3.1: identical instruction set to 10.3.0, "
-            "different stepping, so gfx1030 bytecode is re-targetable; there is simply no "
-            "logic library shipped for it. Primary target of RocmLite-Legacy."
+            "Navi 22 / RX 6700 XT. ISA 10.3.1 == 10.3.0 instructions, different stepping, so "
+            "gfx1030 bytecode is re-targetable. Has dot instructions: LLVM "
+            "FeatureISAVersion10_3_0 enables Dot1/Dot2/Dot5/Dot6/Dot7/Dot10 -> "
+            "v_dot2_f32_f16 (Dot10) and unsigned v_dot4_u32_u8 (Dot7), signed v_dot4_i32_i8 "
+            "(Dot1). No bf16 dot2 (that is Dot9)."
         ),
-        uncertain=("dot2_f16",),
     ),
     # ---- RDNA3 / RDNA4 ---------------------------------------------------------------
     "gfx1100": Caps(

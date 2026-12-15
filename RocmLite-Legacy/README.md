@@ -30,7 +30,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `tools/rll_patches.py` | 4 anchored, idempotent edits to TensileLite / hipBLASLt host code | `[repo-verified]` anchors taken verbatim from the pinned commit |
 | `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally |
 | `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803 | `[repo-verified]` 64 documents generated from a real shipped seed file, 0 schema failures |
-| `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM epilogue kernel (corrects 7 defects in the supplied draft) | `[needs-runtime]` needs `hipcc` + GPU |
+| `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM + packed fp16 (`v_dot2_f32_f16`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[needs-runtime]` needs compile against the real `matmul_descr` layout |
 | `verify/gate*.sh` | The four gates, including the two that need hardware | `[needs-runtime]` |
 | `tools/check_target_support.py` | Reports what TheRock actually builds for a gfx target, from the target table + `SUPPORTED_GPUS.md` | `[repo-verified]` 13 tests against the real table |
@@ -38,10 +38,11 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `compat/rocmlite/{numeric,sparse24}.hpp` | fp8 e4m3/e5m2 codecs, bf16, `df64`, 2:4 compress/expand | `[compiled+tested]` 788 checks with g++ against independent references |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
 | `tools/sdk_plan.py` | The drop-in prefix: real `THEROCK_ENABLE_*` flags, target list, env, version stamp | `[repo-verified]` flags cross-checked against the tree; inert flags are flagged |
+| `docs/audit-6way.md` | Six-lens integrity audit of everything above, with findings, debate and fixes | `[repo-verified]` 15 findings, 6 fixed in code, 2 demoted claims, unrun work listed |
 | ROCR / clr "Phase 2" edits | **Not implemented** — deliberately; see `docs/spec-audit.md#phase-2` | `[not-implemented]` |
 
 `[repo-verified]` means the claim is checked by code in this repo that runs without ROCm
-(102 offline tests plus an end-to-end run against a real slice of the pinned commit).
+(116 offline tests plus an end-to-end run against a real slice of the pinned commit).
 `[compiled+tested]` means the code was built with a host compiler and its outputs checked
 against a reference — the only kind of claim here that involved an execution.
 `[needs-runtime]` means the code is written and reviewed but has never been through a
@@ -231,6 +232,7 @@ docs/gates.md        what each verification gate proves, and what it does not
 docs/coverage.md     every master-plan component -> where it actually lives here
 docs/rocmLite-10.4.md the 10.4.x edition: lineage, bytecode strategy, component x target coverage
 docs/sdk.md          how RocmLite stands in for ROCm: prefix contents, feature routes, limits
+docs/audit-6way.md   six-way audit: what was wrong, the debate, what was fixed, what was not
 compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim
 dist/                the shippable bundle: pristine payload + one patch + verifier + tools
 data/                library-logic schema snapshot taken from a shipped 5.0.0 file

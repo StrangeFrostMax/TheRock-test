@@ -49,10 +49,6 @@ struct Stats
 Stats stats();
 void  resetStats();
 
-/// Bytes of LDS the chosen tile needs; exposed for the host-side occupancy sanity check
-/// in gate 2. Returns 0 for a tile configuration the fallback does not have.
-unsigned int sharedMemBytesForTile(int blockM, int blockN, int blockK);
-
 bool tryDispatch(rocblaslt_handle        handle,
                  rocblaslt_matmul_desc   matmul_descr,
                  const void*             A,

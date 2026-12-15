@@ -29,6 +29,11 @@ void check(bool ok, const char* what, double detail = 0.0) {
 
 using namespace rocmlite::wmma;
 
+// The signature under test is rocWMMA's, so a real kernel can be pointed at this header.
+using fragA = fragment<matrix_a, 16, 16, 16, float, row_major>;
+using fragB = fragment<matrix_b, 16, 16, 16, float, row_major>;
+using fragC = fragment<accumulator, 16, 16, 16, float, row_major>;
+
 void reference_gemm(const float* a, const float* b, const float* c, float* d) {
     for (int r = 0; r < FRAG_M; ++r) {
         for (int col = 0; col < FRAG_N; ++col) {
@@ -49,16 +54,16 @@ void test_tile_gemm() {
     for (int i = 0; i < FRAG_M * FRAG_N; ++i) c[i] = dist(rng);
     reference_gemm(a, b, c, want);
 
-    fragment<kind::matrix_a> fa;
-    fragment<kind::matrix_b> fb;
-    fragment<kind::accumulator> fc, fd;
-    load_matrix_sync(fa, a, FRAG_K, layout::row_major);
-    load_matrix_sync(fb, b, FRAG_N, layout::row_major);
-    load_matrix_sync(fc, c, FRAG_N, layout::row_major);
+    fragA fa;
+    fragB fb;
+    fragC fc, fd;
+    load_matrix_sync(fa, a, FRAG_K, row_major);
+    load_matrix_sync(fb, b, FRAG_N, row_major);
+    load_matrix_sync(fc, c, FRAG_N, row_major);
     mma_sync(fd, fa, fb, fc);
 
     float got[FRAG_M * FRAG_N];
-    store_matrix_sync(got, fd, FRAG_N, layout::row_major);
+    store_matrix_sync(got, fd, FRAG_N, row_major);
 
     double worst = 0.0;
     for (int i = 0; i < FRAG_M * FRAG_N; ++i) {
@@ -82,9 +87,9 @@ void test_column_major() {
     for (int r = 0; r < FRAG_K; ++r)
         for (int col = 0; col < FRAG_N; ++col) stored[col * FRAG_K + r] = logical[r * FRAG_N + col];
 
-    fragment<kind::matrix_b> from_row, from_col;
-    load_matrix_sync(from_row, logical, FRAG_N, layout::row_major);
-    load_matrix_sync(from_col, stored, FRAG_K, layout::col_major);
+    fragB from_row, from_col;
+    load_matrix_sync(from_row, logical, FRAG_N, row_major);
+    load_matrix_sync(from_col, stored, FRAG_K, col_major);
 
     bool same = true;
     for (int i = 0; i < FRAG_K * FRAG_N; ++i) same = same && (from_row.x[i] == from_col.x[i]);
@@ -92,16 +97,16 @@ void test_column_major() {
 }
 
 void test_fill_and_accumulate() {
-    fragment<kind::accumulator> fc, fd;
+    fragC fc, fd;
     fill_fragment(fc, 1.0f);
-    fragment<kind::matrix_a> fa;
-    fragment<kind::matrix_b> fb;
+    fragA fa;
+    fragB fb;
     fill_fragment(fa, 1.0f);
     fill_fragment(fb, 1.0f);
     mma_sync(fd, fa, fb, fc);   // 1 + sum of 16 products of 1*1
 
     float got[FRAG_M * FRAG_N];
-    store_matrix_sync(got, fd, FRAG_N, layout::row_major);
+    store_matrix_sync(got, fd, FRAG_N, row_major);
     check(got[0] == 17.0f, "fill + mma gives 1 + K products", got[0]);
     check(got[FRAG_M * FRAG_N - 1] == 17.0f, "every accumulator cell is computed", got[FRAG_M * FRAG_N - 1]);
 }
