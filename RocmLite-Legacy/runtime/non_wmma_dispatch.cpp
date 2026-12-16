@@ -41,6 +41,11 @@
 
 #include "non_wmma_dispatch.hpp"
 
+// The internal descriptor definitions (_rocblaslt_matrix_layout, _rocblaslt_matmul_desc)
+// that non_wmma_policy.hpp reads. On the original pin these were reachable through the
+// generated ABI stub; in a real in-tree build they live in handle.h.
+#include "handle.h"
+
 #include "non_wmma_fallback.hpp"
 #include "non_wmma_policy.hpp"
 

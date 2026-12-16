@@ -9,6 +9,40 @@ supplied contained a number of premises that are false for this tree; those are 
 with file/line evidence in [`docs/spec-audit.md`](docs/spec-audit.md) and the change set
 here is the corrected version of it.
 
+## Latest develop + RX 6700 XT hardware validation (2026-12-17)
+
+The kit now also targets `ROCm/rocm-libraries` develop @
+`3009980e6b305312df636087d097811e12852510` and has been built and validated on a real
+RX 6700 XT (`gfx1031`, 20 CUs reported by HIP, wave32, 64 KiB LDS/block) on Windows
+against ROCm 10.4.0 (`C:\Rocm10`). Details, root causes and upstream recommendations are
+in [`docs/6700xt-upstream-develop-defects.md`](docs/6700xt-upstream-develop-defects.md).
+
+- **Patch set:** P1 gained C++ `Processor` registration (`AMDGPU.hpp` enum/`toProcessor`/
+  `toString`, `Serialization/Predicates.hpp`) and `cmake/tensilelite_supported_architectures.cmake`
+  (`P1g`); P2 admits gfx1031 to the fp16-only `v_dot2_f32_f16` allowlist (optional);
+  P4 installs `non_wmma_policy.hpp` and ships the `handle.h`/`hasBias` host fixes; new
+  default **P6** codifies all non-MI VALU codegen fixes (KernelWriter int casts and BF16
+  element-per-register allocation, LocalReadVALU sub-dword destination/per-side vector
+  width, modernized MAC components, rewritten `FMA_BF16_HPA`).
+- **Codegen:** `gen_logic_suite.py` emits 16 gfx1031 logic documents (4 transposes x
+  HHS_HPA/HSS_HPA/BBS_HPA/SSS) with `CUCount: 20`, `Device 73df`, `BufferLoad/Store: True`,
+  `ScheduleIterAlg: 1`, `VectorWidth/GRVW = 1`, `LdsPad = 0`, `WorkGroupMapping: 1`,
+  `GlobalSplitUAlgorithm: MultipleBuffer`, and correct per-orientation
+  `IndexAssignmentsA/B`/`TLUA/TLUB` keys so all four `operationIdentifier`s load.
+- **Device library:** `tensilelite create-library --architecture=gfx1031 --logic-filter
+  "*_RocmLite"` builds the 16-document library (36 files, `.dat.zlib` + `.co` +
+  `Kernels.so-000-gfx1031.hsaco`). With `HIPBLASLT_TENSILE_LIBPATH` pointing at it, the
+  patched hipBLASLt heuristic returns 1 solution for NN, NT, TN and TT.
+- **Numerics on hardware:** `verify/gate2_matmul_orientations.cpp` passes **80/80** GEMM
+  tests (5 shapes including 33x47x80 edge/K-tail, all 4 orientations, all 4 types):
+  f16->f16 maxAbs <= 9.8e-4 (half-ulp), f16->f32 <= 1.2e-6, f32->f32 <= 1.7e-6,
+  bf16->bf16 <= 7.8e-3 (half bf16 ULP). Identity GEMM is exact (4096/4096).
+- **ISA facts verified** against the RDNA2 ISA docs: `gfx1031` has `v_dot2_f32_f16` but
+  no BF16 ALU/dot2 (assembler rejects `v_dot2_f32_bf16`); `V_FMA_MIX_F32` selects FP16
+  halves, not bf16; `DS_READ_U16` zero-extends bits [15:0]; `DS_READ_U16_D16_HI` exists.
+- **Not yet validated on hardware:** P4 epilogue/int8/f16-compute fallback paths,
+  gfx803, convolution, attention kernels, and the full TheRock lean stack on Windows.
+
 ## Where this lives
 
 The work is a directory in the `TheRock-test` checkout, on the session's branch. Nothing here
@@ -26,10 +60,10 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 
 | Component | What it does | Status |
 | --- | --- | --- |
-| `tools/rll_patches.py` | 4 anchored, idempotent edits to TensileLite / hipBLASLt host code | `[repo-verified]` anchors taken verbatim from the pinned commit |
-| `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally |
-| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803, with the inner-product rung (`DOT2`/`DOT4`/`PK`/`FMA`) in the solution name and a wave32 tile profile with `DepthU` 32 for the 6700 XT | `[repo-verified]` 72 documents generated from a real shipped seed file, 0 schema failures; the K-step/rung guard and the profile assignment are mutation-tested |
-| `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM, packed fp16 (`v_dot2_f32_f16`) and int8 (`v_dot4_*`) kernels | `[needs-runtime]` audited and corrected; staging/pairing verified by a CPU model, device build still needs `hipcc` |
+| `tools/rll_patches.py` | Anchored, idempotent edits to TensileLite / hipBLASLt host code: P1 (arch + C++ Processor + CMake), P2 (dot2 fp16, optional), P3 (lazy loading), P4 (non-WMMA fallback), P5 (TheRock include, optional), P6 (VALU codegen fixes) | `[hardware-validated]` anchors verified against develop `3009980e` and the current patched tree; P1/P2/P3/P4/P6 apply and build on RX 6700 XT |
+| `tools/apply_patches.py` | `--check` / `--diff` / `--apply` driver, refuses to guess | `[repo-verified]` unit-tested locally; see `docs/6700xt-upstream-develop-defects.md` for CRLF normalization needed on Windows |
+| `tools/gen_logic_suite.py` | Emits dict-schema (v5.0.0) library-logic YAML for gfx1031, gfx906, gfx900, gfx803, with the inner-product rung (`DOT2`/`DOT4`/`PK`/`FMA`) in the solution name and a wave32 tile profile for the 6700 XT | `[hardware-validated]` 16 gfx1031 documents generated from a shipped seed, 0 schema/`Solution` rejections, device library built and 80/80 numeric GEMM tests pass on RX 6700 XT; other targets remain offline-validated |
+| `runtime/non_wmma_fallback.hpp` | Non-WMMA tiled GEMM, packed fp16 (`v_dot2_f32_f16`) and int8 (`v_dot4_*`) kernels | `[compiled+tested]` compiled into patched hipBLASLt with P4 (`ROCBLASLT_ENABLE_ROCM_LITE_NONWMMA=ON`) using the `__host__ __device__ hasBias` fix; hardware epilogue/int8 paths still pending |
 | `runtime/gguf_gemm.hpp` | Fused dequantise-and-multiply for GGUF blocks (Q4_0, Q8_0, opt-in Q4_K) with three rungs: fp32 `fmaf`, fp16 pairs + `v_dot2_f32_f16`, int8 weights × int8 activation + `v_dot4_i32_i8` | `[host-verified]` 40 checks: the fp16 codec over every encoding, the decode against an independently written reference, each rung inside its own derived bound, two header mutations caught; never timed, never built with hipcc |
 | `runtime/dot_scalar.hpp` | The scalar integer dot primitives: exact semantics, shared by kernel and CPU model | `[host-verified]` compiled into `kernel_model_check` (28 checks), so fallback and model cannot drift |
 | `runtime/non_wmma_dispatch.cpp` | Descriptor → kernel launch bridge called from the patched `rocblaslt_matmul_impl` | `[host-verified by construction]` **compiled and run** on every test run against the recorded ABI (`tests/rocblaslt_stub`) and the stub HIP runtime: 56 checks covering the reject paths, the counters, and a 1×1×K problem end to end; gate 0's compile step builds it with `hipcc` where one exists, which has not happened yet |
@@ -254,15 +288,25 @@ a 6.3 GB monorepo; that slice is enough for `--check`/`--diff` and for the gener
 
 ## The change set, in one screen
 
-1. **`Common/Architectures.py`** — `IsaVersion(10, 3, 1)` into `SUPPORTED_ISA`;
-   `"gfx1031": "navi22"` into `architectureMap`. gfx803 is already supported here.
-2. **`SolutionStructs/Solution.py`** *(optional, opt-in)* — admit gfx1031 to the
+1. **`Common/Architectures.py`, `AMDGPU.hpp`, `Predicates.hpp`,
+   `tensilelite_supported_architectures.cmake` (P1)** — register `gfx1031` /
+   `IsaVersion(10, 3, 1)` in the Python tables, the C++ `Processor` enum/serialization,
+   and the accepted `GPU_TARGETS` list; map it to the `navi22` schedule.
+2. **`SolutionStructs/Solution.py`** *(P2, optional)* — admit gfx1031 to the
    `UseDotInstruction` (VALU `v_dot2_f32_f16`) allowlist for fp16 only. gfx10.3 has
    `v_dot2_f32_f16` but no bf16 dot2, so bf16 stays excluded by construction.
-3. **`tensile_host.cpp`** — a `gfx1031` branch in `getLazyLoadingArch()`. The
+3. **`tensile_host.cpp` (P3)** — a `gfx1031` branch in `getLazyLoadingArch()`. The
    `LazyLoadingInit` enum and its `TensileLibrary_*_gfx1031` regex **already exist**.
-4. **`rocblaslt_mat.cpp` + new `runtime/` sources** — a `#ifdef`-guarded non-WMMA
-   dispatch when Tensile reports `not_implemented` / `not_supported`.
+4. **`rocblaslt_mat.cpp` + `runtime/` sources (P4)** — a `#ifdef`-guarded non-WMMA
+   dispatch when Tensile reports `not_implemented` / `not_supported`; P4 now also installs
+   `non_wmma_policy.hpp` and carries the `handle.h` include and host/device `hasBias` fix.
+5. **TensileLite VALU codegen fix (P6)** — integer casts for fp16 bpe/VGPR counts and
+   BF16 element-per-register allocation in `KernelWriter.py`; per-side vector width and
+   integral sub-dword destinations in `LocalReadVALU`; modernized `MAC_F16`,
+   `MAC_F16_HPA`, `MAC_BF16_HPA`, `MAC_I8_HPA`, `MAC_I8X4`; `FMA_BF16_HPA` rewritten to
+   widen each bf16 element in place with `v_lshlrev_b32` and accumulate with `v_fma_f32`.
+   Root causes and the `vgpr()` `*`-parser truncation trap are in
+   `docs/6700xt-upstream-develop-defects.md`.
 
 Everything else in the master plan (ROCR atomics forcing, clr wavefront redefinition,
 `LibraryIO` positional schema, `enableMatrixInstruction` assertion removal, CMake arch
@@ -385,8 +429,11 @@ python3 tools/sdk_plan.py --targets gfx1031,gfx803 --write /opt/rocmlite   # + b
 
 ## Honest limitations
 
-- No ROCm toolchain, no `hipcc`, no GPU in the authoring environment: nothing here has been
-  compiled or executed on hardware. Do not read the gates as passing.
+- The original authoring environment had no ROCm toolchain, no `hipcc` and no GPU. As of
+  2026-12-17 the gfx1031 path has been built and numerically validated on a real RX 6700 XT
+  on Windows with ROCm 10.4.0 (see the top section and
+  `docs/6700xt-upstream-develop-defects.md`); gfx803, the P4 epilogue/int8 fallback,
+  convolution, attention kernels and the TheRock lean stack still have no hardware run.
 - **No Windows machine either.** The headers take the MSVC path when `_MSC_VER` is set, and that
   path is compiled and run here through `ROCMLITE_FORCE_PORTABLE_BUILTINS` — but `cl.exe` has
   never seen this tree. Treat the Windows instructions above as *written and unrun*, in the same

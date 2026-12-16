@@ -68,21 +68,36 @@ TARGETS: Dict[str, Dict[str, Any]] = {
     "gfx1031": {
         "schedule": "navi22",
         "architecture": "gfx1031",
-        "cu_count": 40,
+        # RX 6700 XT on ROCm 10.4 / Windows: hipDeviceAttributePhysicalMultiProcessorCount
+        # and hipDeviceProp_t.multiProcessorCount both report 20, and
+        # hipDeviceProperty PciChipId is 0x73DF. TensileLite's runtime HardwarePredicate
+        # is CUCountEqual(computeUnitCount) where computeUnitCount comes from
+        # hip::GetDevice()'s PhysicalMultiProcessorCount, so the YAML must say 20,
+        # not the 40 shader-engine CU total in the marketing spec sheet.
+        "cu_count": 20,
         "isa": [10, 3, 1],
         "wavefront": 32,
-        "devices": ["Device 73df", "Device 73ff"],
+        "devices": ["Device 73df"],  # RX 6700 XT / 6750 XT (Navi 22 XT, PCI 0x73DF)
         # RDNA2 has packed fp16 and no matrix cores. bf16 input is allowed (it converts to
         # fp32 for the MAC); there is no bf16 dot2 on gfx10.3, so HPA-only.
         "variants": [
             ("HHS_HPA", "f16", "f16", True),   # fp16 in/out, fp32 accumulate
             ("HSS_HPA", "f16", "f32", True),   # fp16 in, fp32 out
-            ("HH", "f16", "f16", False),       # pure fp16
+            # HH (pure fp16, ComputeDataType=f16) is intentionally omitted: latest
+            # TensileLite's KernelWriterConversion.half helper emits loadTypeStr
+            # "float0" for a 0.5-dword load (num_dword_load = int(1*2/4) = 0) and
+            # fails to compile Kernels.cpp. hipBLASLt falls back to P4 for F16
+            # compute; P4 accumulates in fp32 (equal or better accuracy).
             ("BBS_HPA", "bf16", "bf16", True),  # bf16 in/out, fp32 accumulate
             ("SSS", "f32", "f32", False),      # fp32 in/out
-            # int8 in, i32 out: the one variant that has an instruction of its own on this
-            # part (v_dot4_i32_i8). Only dot4 targets get it -- see the gfx900/gfx803 rows.
-            ("I8S", "i8", "i32", True),
+            # int8 is intentionally not generated as a Tensile logic document here:
+            # (a) latest rocisa has no VDot4I32I8 instruction class for
+            # MAC_I8X4_Plain / MAC_I8_HPA still uses removed Module.addInst,
+            # (b) FMA_I8_HPA reads legacy kernel["VectorWidth"] (absent from current
+            # solution state), and
+            # (c) RocmLite-Legacy P4 non-WMMA fallback already computes int8 GEMM
+            # with v_dot4_i32_i8 / scalar fallback (non_wmma_fallback.hpp).
+            # hipBLASLt dispatches int8 through P4 when no Tensile solution exists.
         ],
     },
     # GCN5 (Vega). Both are already in SUPPORTED_ISA and architectureMap, so unlike
@@ -170,9 +185,15 @@ TILES_BASELINE = (
 #: These numbers are a *shape* argument, not a tuning result: no
 #: TensileBenchmarkLibraryClient has run, and `docs/arch-ladder.md` says so.
 TILES_NAVI22 = (
-    (0, [16, 16, 1], [4, 4], 16, 1, 1),    # 64x64,  decode / low occupancy
-    (1, [16, 16, 1], [8, 4], 32, 1, 2),    # 128x64, balanced
-    (2, [16, 16, 1], [8, 8], 32, 1, 2),    # 128x128, compute-bound
+    # Keep the double-buffered LDS footprint at or below ~16 KiB (see LDS cap in
+    # build_solution): TensileLite's judgeRegisterBudget on gfx10 (HasWMMA is False,
+    # wave32, 256-thread workgroup) allows only PhysicalMaxVgprCU/NumThreads = 128
+    # VGPRs, while getMaxRegsForOccupancy lets the store grow the pool to 256 when
+    # LDS limits occupancy to <=2. LDS <=16 KiB keeps occupancy >=4 and the pool
+    # <=128, so errorCode=4 ("Occupancy limit") is not raised.
+    (0, [16, 16, 1], [4, 4], 16, 1, 1),    # 64x64
+    (1, [16, 16, 1], [4, 2], 16, 1, 2),    # 64x32
+    (2, [16, 16, 1], [2, 4], 16, 1, 2),    # 32x64
 )
 
 #: Which profile an architecture gets. A target absent from this map gets the baseline rather
@@ -254,6 +275,7 @@ DEFAULT_SOLUTION_POISON = (
     "GlobalSplitU",
     "LdsPadA",
     "LdsPadB",
+    "ScheduleIterAlg",
 )
 
 
@@ -268,8 +290,14 @@ def build_problem_type(seed: Dict[str, Any], in_dtype: str, out_dtype: str, hpa:
     pt["DataTypeE"] = ls.DTYPE[out_dtype]
     # Accumulation is fp32 for the floating variants and i32 for int8: `v_dot4_i32_i8` produces a
     # 32-bit integer, and calling that accumulate "fp32" would describe a kernel that converts on
-    # every instruction.
-    pt["ComputeDataType"] = ls.DTYPE["i32" if in_dtype == "i8" else "f32"]
+    # every instruction. Pure fp16 (HH, HPA-off) accumulates in fp16: TensileLite rejects a
+    # non-MI kernel whose ComputeDataType is wider than its DataType unless HPA is on.
+    if in_dtype == "i8":
+        pt["ComputeDataType"] = ls.DTYPE["i32"]
+    elif in_dtype == "f16" and not hpa:
+        pt["ComputeDataType"] = ls.DTYPE["f16"]
+    else:
+        pt["ComputeDataType"] = ls.DTYPE["f32"]
     if in_dtype == "i8":
         # The seed's f32 here would describe an activation pipeline that converts back to float on
         # every instruction; on int8 the activation is int8 and the product is int32.
@@ -285,13 +313,38 @@ def build_problem_type(seed: Dict[str, Any], in_dtype: str, out_dtype: str, hpa:
     pt["Activation"] = False
     pt["ActivationType"] = "none"
     pt["BiasDataTypeList"] = []
-    # C[m,n] += sum_k A[m,k] B[k,n] with the standard (0,3,2)/(1,3,2) assignments.
-    pt["IndexAssignmentsA"] = [0, 3, 2]
-    pt["IndexAssignmentsB"] = [1, 3, 2]
-    pt["Index0"] = 0
-    pt["Index1"] = 1
+    # Library-key fields MUST match the orientation. The Python ProblemType
+    # constructor re-derives them in memory via initGEMM()/assignDerivedParameters(),
+    # but TensileLite's Contractions.ProblemType.FromOriginalState() reads these
+    # raw YAML keys to build operationIdentifier and the ProblemMap/placeholder
+    # names. Leaving the seed's NT values for all four transposes collapsed the
+    # library to a single operationIdentifier (Contraction_l_Ailk_Bjlk...), so
+    # hipBLASLt only found solutions for opA=N, opB=T and returned 0 for the rest.
+    # initGEMM() with Batched=True gives:
+    #   transA False: IndexAssignmentsA = [0,3,2]; True: [3,0,2]
+    #   transB True:  IndexAssignmentsB = [1,3,2]; False: [3,1,2]
+    #   TLUA = (stridePosA < unrollPosA) = not transA
+    #   TLUB = (stridePosB < unrollPosB) = transB
+    sum_idx = 3 if pt.get("Batched", True) else 2
+    idxA = [sum_idx, 0, 2] if trans_a else [0, sum_idx, 2]
+    idxB = [1, sum_idx, 2] if trans_b else [sum_idx, 1, 2]
+    if not pt.get("Batched", True):
+        idxA = idxA[:2]
+        idxB = idxB[:2]
+    pt["IndexAssignmentsA"] = idxA
+    pt["IndexAssignmentsB"] = idxB
     pt["Index01A"] = 0
     pt["Index01B"] = 1
+    pt["Index0"] = 0
+    pt["Index1"] = 1
+    pt["Tensor0"] = 0
+    pt["Tensor1"] = 1
+    pt["TileA"] = 0
+    pt["TileB"] = 1
+    pt["TLUA"] = not bool(trans_a)
+    pt["TLUB"] = bool(trans_b)
+    pt["TransposeA"] = bool(trans_a)
+    pt["TransposeB"] = bool(trans_b)
     return pt
 
 
@@ -322,6 +375,22 @@ def build_solution(index: int, cfg: Dict[str, Any], variant_tag: str,
 
     macro0 = wg[0] * tt[0]
     macro1 = wg[1] * tt[1]
+
+    # LDS sizing and the RDNA2 occupancy judge. Measured: TensileLite allocates
+    # 3*(MacroTile0+MacroTile1)*DepthU*bpe + padding bytes for these solutions
+    # (e.g. MT64x64x32 fp16 = 24768 B), double-buffered. The device reports
+    # sharedMemPerBlock = 64 KiB, but on gfx1031 (HasWMMA=False, wave32, 256 threads)
+    # judgeRegisterBudget allows only PhysicalMaxVgprCU/NumThreads = 32768/256 = 128
+    # VGPRs while getMaxRegsForOccupancy grows the store pool to 256 whenever LDS
+    # limits occupancy to <=2. Keep final LDS <= ~16 KiB so occupancy >= 4 and the
+    # pool stays <= 128 (otherwise errorCode=4 "Occupancy limit").
+    # This also keeps the 64 KiB hard cap satisfied.
+    bpe = {"f32": 4, "bf16": 2, "f16": 2, "i8": 1}[in_dtype]
+    step_k = RUNG_K_STEP[rung]
+    lds_cap = 16000 if is_rdna2 else 65000
+    lds_factor = 3 if is_rdna2 else 2
+    while lds_factor * (macro0 + macro1) * depth_u * bpe + 1024 > lds_cap and depth_u // 2 >= step_k:
+        depth_u //= 2
     return {
         "SolutionIndex": index,
         "SolutionNameMin": f"VALU_{rung}_{variant_tag}_MT{macro0}x{macro1}x{depth_u}_WG{wg[0]}_{wg[1]}_{wg[2]}",
@@ -335,18 +404,49 @@ def build_solution(index: int, cfg: Dict[str, Any], variant_tag: str,
         "MacroTile1": macro1,
         "DepthU": depth_u,
         "GlobalSplitU": gsu,
+        # Keep the seed's GlobalSplitUAlgorithm: MultipleBuffer. Setting SingleBuffer
+        # for GSU=1 makes KernelWriterAssembly.globalWriteElements emit its dynamic
+        # GSU=2 path with atomic=True, which selects BufferAtomicCmpswapB32
+        # ("buffer_atomic_cmpswap_b32 not supported on gfx1031" from the assembler).
+        # MultipleBuffer's unused GSU=2 path stores to workspace without atomics and
+        # the GSU=1 single-kernel path writes D directly; see findings doc 4.22.
         "PrefetchGlobalRead": pgr,
         "PrefetchLocalRead": 1,
-        "VectorWidthA": vec,
-        "VectorWidthB": vec,
-        "GlobalReadVectorWidthA": vec,
-        "GlobalReadVectorWidthB": vec,
+        # VectorWidthA/B drive the LDS local-read width (lrvwTile) and the ValuPack
+        # path. Current TensileLite's vgprAllocationImplClassic reads
+        # kernel["MIWaveTileA"]/["MIInputPerThreadA"] when lrvwTile > 1 (bpe < 4,
+        # flat LDS layout), but non-MI solutions do not derive those keys, so any
+        # VALU solution with VectorWidthA/B > 1 dies with KeyError: 'MIWaveTileA'.
+        # Shipped non-MI logic (e.g. navi31 DB) uses VectorWidthA/B = 1. Keep the
+        # global reads vectorized via GlobalReadVectorWidthA/B instead.
+        "VectorWidthA": 1,
+        "VectorWidthB": 1,
+        # Non-MI ShiftPtr validation requires GRVW == VectorWidth or 1. With
+        # VectorWidth pinned to 1 (see above), GRVW has to be 1 as well. Using
+        # GRVW=4 needs the upstream KernelWriter fix for MIWaveTileA on non-MI
+        # solutions (or 4/4 with the missing MI keys supplied).
+        "GlobalReadVectorWidthA": 1,
+        "GlobalReadVectorWidthB": 1,
         "EdgeType": "ShiftPtr",
-        "BufferLoad": False,
-        "BufferStore": False,
+        # Current TensileLite refuses sub-dword data types (f16/i8) and PGR>=2 with
+        # flat loads, and refuses non-zero GlobalSplitU (mandatory for a non-persistent
+        # kernel) without buffer stores. RDNA2 has both MUBUF paths.
+        "BufferLoad": True,
+        "BufferStore": True,
         "1LDSBuffer": 0,
-        "LdsPadA": 1 if is_rdna2 else 0,
-        "LdsPadB": 1 if is_rdna2 else 0,
+        # Shipped non-MI logic (navi31 DB) uses 0; LdsPad=1 with VectorWidth=1
+        # mismatched the LDS row stride in the generated kernel (diag GEMM showed
+        # a +DepthU shift of A rows).
+        "LdsPadA": 0,
+        "LdsPadB": 0,
+        # VALU (non-matrix-instruction) kernels only support SIA 0/1; the seed's SIA 3 is
+        # matrix-instruction only and is rejected by current TensileLite.
+        "ScheduleIterAlg": 1,
+        # The seed inherits WorkGroupMapping: 8 (WGM8 in the kernel name). On legacy
+        # assembly kernels the WGM8 swizzle is known to miscompute on gfx803
+        # (Schaka/rocm-gfx803 wgm-miscompute-source.patch) and the swizzle is also
+        # unvalidated on gfx1031; force 1 (no swizzle) for correctness.
+        "WorkGroupMapping": 1,
     }
 
 

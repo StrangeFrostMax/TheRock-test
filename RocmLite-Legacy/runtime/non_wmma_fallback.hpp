@@ -69,7 +69,7 @@ enum class Epilogue : int
     BiasSilu,
 };
 
-__device__ __forceinline__ bool hasBias(Epilogue e)
+__host__ __device__ __forceinline__ bool hasBias(Epilogue e)
 {
     return e == Epilogue::Bias || e == Epilogue::BiasRelu || e == Epilogue::BiasGeluErf
            || e == Epilogue::BiasGeluTanh || e == Epilogue::BiasSilu;
