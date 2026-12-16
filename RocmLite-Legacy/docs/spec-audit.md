@@ -39,9 +39,12 @@ take the VALU path** — is correct and is the reason this work is viable at all
    tree the author has not read, for a runtime every other GPU target also uses, is how you
    break `gfx942` in CI.
 
-`verify/gate0_environment.py` instead *reports* wavefront size, PCIe-atomics capability and
-the KFD topology flags at runtime, so an operator can see what the platform actually
-supports before any patch is attempted.
+`verify/gate0_environment.sh` instead *reports* the wavefront size and the PCIe-atomics state at
+runtime -- the kernel log's `skipped device ... PCI rejects atomics`, the KFD topology's
+`io_links/*/properties` flags, and `lspci`'s `DevCap2`/`DevCtl2` -- so an operator can see what the
+platform supports before any patch is attempted. (Until this was checked against the script, the
+sentence named a Python script that has never existed, and described an atomics report that was
+not there: the same doc-follows-code failure this page is about, one page over.)
 
 ## Phase 3 — hipBLASLt C++ host
 

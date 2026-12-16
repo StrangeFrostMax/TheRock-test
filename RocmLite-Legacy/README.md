@@ -135,7 +135,7 @@ fail).
 #    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
 python3 -m pip install --user pyyaml
 
-# 1. Everything that runs without a GPU: 335 tests, including the C++ checks below.
+# 1. Everything that runs without a GPU: 342 tests, including the C++ checks below.
 python3 -m unittest discover -s tests -t tests
 
 # 2. The C++ suites, one by one, exactly as the test runner builds them.
