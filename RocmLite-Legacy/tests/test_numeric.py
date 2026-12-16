@@ -35,6 +35,8 @@ CASES = (
      "the reduction tree and the LDS bank arithmetic: both modelled on the host, both executed"),
     ("polaris_wgtile_check.cpp", ["-I", str(ROOT / "compat" / "rocmlite")],
      "the workgroup tile that spans waves: 32 rows, one accumulator per lane, a cross-wave reduction"),
+    ("kv_lru_check.cpp", ["-I", str(ROOT / "compat" / "rocmlite")],
+     "the paged-KV directory: LRU against an ordered-list reference, the arithmetic, and a prefetch plan"),
     ("attention_check.cpp", ["-DROCMLITE_ATTENTION_HOST"],
      "every attention variant against a double-precision reference"),
     ("attention_tile_check.cpp", ["-DROCMLITE_ATTENTION_HOST"],

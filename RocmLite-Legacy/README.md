@@ -44,6 +44,7 @@ A patch set plus generator plus verification kit that is applied to a checkout o
 | `compat/rocmlite/polaris_lds.hpp` | The 580's local data share: an activation row staged once per workgroup and read by every wave, plus a bank model that computes the conflict degree of a layout instead of asserting it | `[host-verified]` 271 checks: the reduction tree executed lane by lane against an independently written tree and three wrong ones, the bank table (8 dwords → 16-way, 9 → 2-way, and the same property for 16/32/64 banks), staging round-tripping, and the staged row and tile matching the global path at either stride |
 | `compat/rocmlite/polaris_wgtile.hpp` | The 580's tile that **spans waves**: 32 rows per workgroup, `wg_lane -> (slice, row)`, one accumulator per lane instead of eight, one staged activation row shared by all four waves, and the cross-wave reduction `docs/polaris-int.md` listed as missing | `[host-verified]` 500 checks: the (slice, row) mapping as a permutation, the eight-slice split covering every row exactly once with chunks one apart, all 32 rows against a double GEMM and against the staged path, and a row-swap mutation that must change exactly the two rows |
 | `compat/rocmlite/conv.hpp` | 2-D convolution **without MIOpen**: implicit GEMM, **forward + dgrad + wgrad**, **NCHW and NHWC**, **fp16 factors**, **double-buffered LDS**, groups/depthwise, stride, dilation, asymmetric padding, bias + ReLU, per-arch tile chooser | `[host-verified]` 133 checks: three direct double references, the **adjoint identity**, the double-buffered schedule, fp16 exact-vs-decoded and bounded-vs-originals, tile and int8-packing properties, mutations, ASan-clean; the **kernel bodies execute on the host** through the stub HIP runtime (144 checks: one thread per lane, real barrier, LDS overrun check, ThreadSanitizer-clean), which is not a GPU run |
+| `compat/rocmlite/kv_lru.hpp` | A paged-KV directory with an eviction policy: LRU over a fixed number of slots, `(slot, hit, evicted)` back to the caller, queries that do not touch recency, and a prefetch plan — the policy half of a KV hierarchy, with no transport | `[host-verified]` 77 checks: the LRU against a reference written in a different representation (an ordered list, least to most recent), a working set that fits never evicting, a scan that always misses, determinism, and the two wrong variants (never-evict, evict-most-recent) caught |
 | `compat/rocmlite/attention.hpp` | Fused attention: MHA/MQA/GQA, causal/sliding/custom masks, ALiBi, decode, paged KV, int8/int4 KV cache, device kernel | `[host-verified]` 47 checks against a double reference; device kernel needs `hipcc` + GPU |
 | `compat/rocmlite/attention_tile.hpp` | Tiled attention: K/V tiles staged in LDS for a workgroup of 64 query rows, so global K/V reads fall by the tile width | `[host-verified]` 33 checks against `rllAttentionRow` itself -- lengths that divide the tile, do not divide it, and are shorter than one; every mask, ALiBi, GQA and a scrambled paged cache; a fully masked row is zero and not NaN; a stage that is one tile stale must differ; the read counts and 8 kB LDS footprint as arithmetic |
 | `compat/rocmlite/wmma.hpp` | rocWMMA-shaped fragment/load/mma/store over VALU (the card has no WMMA) | `[compiled+tested]` algorithm verified on CPU (8 checks); device build unproven |
@@ -134,7 +135,7 @@ fail).
 #    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
 python3 -m pip install --user pyyaml
 
-# 1. Everything that runs without a GPU: 326 tests, including the C++ checks below.
+# 1. Everything that runs without a GPU: 335 tests, including the C++ checks below.
 python3 -m unittest discover -s tests -t tests
 
 # 2. The C++ suites, one by one, exactly as the test runner builds them.
@@ -453,6 +454,10 @@ docs/attention.md    fused attention on VALU-only targets: MHA/MQA/GQA, causal/s
                      masks, ALiBi, decode, paged KV - all verified against a double reference
 docs/graphs.md       the HIP-graph contract per path: what is captured, what is refused, what
                      is statically enforced, and the four runs that would prove the rest
+docs/borrowed-ideas.md
+                     what three unrelated projects gave us: a generated dispatch surface (FEX), a
+                     paged-KV directory with a policy (MFlashKV's PureLRU), and the three ideas that
+                     fit but are deliberately unbuilt - with what was rejected and why
 docs/port-openvino-sycl.md
                      porting this convolution to OpenVINO and SYCL: what is backend-independent,
                      the sequencing contract, phase exits, gates - a plan, executed nowhere

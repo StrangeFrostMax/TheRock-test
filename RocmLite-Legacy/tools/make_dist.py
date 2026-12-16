@@ -322,7 +322,8 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
         for name in ("apply_patches.py", "patch_engine.py", "rll_patches.py", "logic_schema.py",
                      "gen_logic_suite.py", "check_target_support.py", "arch_caps.py",
                      "edition_matrix.py", "inspect_sdk.py", "sdk_plan.py", "wave_audit.py",
-                     "abi_contract.py", "isa_inventory.py", "pending.py"):
+                     "abi_contract.py", "isa_inventory.py", "pending.py",
+                     "dispatch_surface.py"):
             shutil.copy2(TOOLS / name, out / "rocmlite" / name)
         for sub in ("data", "runtime", "compat"):
             shutil.copytree(ROOT / sub, out / "rocmlite" / sub)
@@ -335,7 +336,8 @@ def build(slice_dir: Path, out: Path, with_sets: List[str], keep_work: bool) -> 
                     "audit-6way.md", "gcn4.md", "rocr.md", "attention.md", "graphs.md",
                      "gates.md", "conv.md", "port-openvino-sycl.md", "arch-ladder.md",
                      "polaris-int.md", "navi22.md", "isa-inventory.md", "pending.md",
-                     "hardware-todo.md", "task-sheet-openvino-lite-arc130t.md"):
+                     "hardware-todo.md", "task-sheet-openvino-lite-arc130t.md",
+                     "borrowed-ideas.md"):
             shutil.copy2(ROOT / "docs" / doc, out / "rocmlite" / "docs" / doc)
 
         # SDK prefix files, with the destination left as a token the runner substitutes.
