@@ -134,7 +134,7 @@ fail).
 #    for the GPU paths and a HIP SDK prefix for the bundle. Nothing else is fetched.
 python3 -m pip install --user pyyaml
 
-# 1. Everything that runs without a GPU: 315 tests, including the C++ checks below.
+# 1. Everything that runs without a GPU: 326 tests, including the C++ checks below.
 python3 -m unittest discover -s tests -t tests
 
 # 2. The C++ suites, one by one, exactly as the test runner builds them.
@@ -456,6 +456,11 @@ docs/graphs.md       the HIP-graph contract per path: what is captured, what is 
 docs/port-openvino-sycl.md
                      porting this convolution to OpenVINO and SYCL: what is backend-independent,
                      the sequencing contract, phase exits, gates - a plan, executed nowhere
+docs/task-sheet-openvino-lite-arc130t.md
+                     a work order for one laptop: Core Ultra 5 225H, Arc 130T, its NPU - build a
+                     lite OpenVINO from a pinned tag, classify every shipped file as source,
+                     third-party, blob or driver, prune with the test ids held fixed, and decide
+                     CPU vs GPU vs NPU by measurement - a prompt, run nowhere
 compat/rocmlite/     the fallback layer: capability policy, fp8/bf16/df64, 2:4 sparsity, WMMA shim,
                      the integer engine and the quantised matvec/tile/LDS for both cards (including
                      the workgroup tile that spans waves), the 6700 XT's wave32 matvec, tiled
