@@ -79,6 +79,42 @@ atomics).
 
 **Cannot, by hardware:** packed fp16 math, a dot instruction of any width, PCIe atomics, wave32.
 
+### Why the atomics line reads the way it does
+
+The refusal is a decision in `amdkfd`, and the exact shape of it is worth recording, because it is
+the difference between "this card cannot" and "this card is not given a way to":
+
+```c
+/* drivers/gpu/drm/amd/amdkfd/kfd_device.c, the legacy branch (Linux v6.6) */
+if (asic_type != CHIP_HAWAII && !vf)
+        kfd->device_info.needs_pci_atomics = true;    /* Polaris lands here */
+...
+if (!kfd->pci_atomic_requested && kfd->device_info.needs_pci_atomics &&
+    (!kfd->device_info.no_atomic_fw_version ||
+     kfd->mec_fw_version < kfd->device_info.no_atomic_fw_version)) {
+        dev_info(kfd_device, "skipped device %x:%x, PCI rejects atomics %d<%d\n", ...);
+        return false;
+}
+```
+
+Three things follow, and the first two are the reason the page does not treat a patch as a route:
+
+- **`no_atomic_fw_version` is the firmware escape, and Polaris never gets one.** Navi1x gets 145,
+  Navi2x 92/14/3, GFX11 either 509 or 0 depending on RS64 -- a new enough MEC firmware lets them
+  run *without* atomics. `gfx803` keeps the zero, so the condition collapses to "atomics missing,
+  device skipped".
+- **It is a policy line, not a fuse.** `CHIP_HAWAII` (gfx7) is exempted explicitly, and `!vf`
+  exempts virtual functions. A driver patch could move that condition -- and would then need
+  software-emulated atomics behind it, which is the thing `docs/spec-audit.md` refuses to fake. So
+  the honest reading is "KFD requires atomics of this card and provides no emulation", not
+  "the silicon forbids it".
+- **The topology flag bits are `1<<2` and `1<<3`.** `kfd_crat.h`: `NO_ATOMICS_32_BIT` is `0x4`,
+  `NO_ATOMICS_64_BIT` is `0x8`, `NO_PEER_TO_PEER_DMA` is `0x10`, `ENABLED` is `0x1`,
+  `NON_COHERENT` is `0x2`. Any check written against `0x200`/`0x400` is testing bits in
+  `CRAT_IOLINK_FLAGS_RESERVED_MASK` and will report a blocked platform as healthy.
+  `verify/gate0_environment.sh` decodes them; `tests/test_gate0_atomics.py` executes the decoder
+  rather than grepping for it.
+
 **Could be written here, in this order of value:**
 
 1. **A convolution path that does not need MIOpen** — implicit-GEMM conv on the same tiling as

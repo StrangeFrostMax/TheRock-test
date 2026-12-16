@@ -18,6 +18,18 @@ devices `rocminfo` sees, whether `HSA_OVERRIDE_GFX_VERSION` is set (it must be u
 gates 2-3 to mean anything on a 6700 XT), and whether the installed hipBLASLt has
 `TensileLibrary_*_gfx1031.dat`.
 
+It also reports **PCIe atomics**, and that section runs *before* the device list on purpose.
+`amdkfd` refuses `gfx803` outright on a platform that does not route PCIe atomics
+(`kfd_device.c`, the legacy branch: Polaris is marked as needing them and is never given the
+`no_atomic_fw_version` escape newer ASICs have), so a 580 on such a machine is absent from
+`rocminfo` — and "gfx803 not present" is the wrong explanation for a device that was refused
+before any library was loaded. The section reads the kernel log's
+`skipped device ... PCI rejects atomics`, the KFD topology's `io_links/*/properties` flags
+(`NO_ATOMICS_32_BIT` is `1<<2`, `NO_ATOMICS_64_BIT` is `1<<3`, `NO_PEER_TO_PEER_DMA` is `1<<4`;
+`0x200`/`0x400` are reserved bits and testing them reports a blocked platform as healthy), and
+`lspci -vvv`'s `DevCap2`/`DevCtl2` when root is available. Nothing in this repository fixes a
+missing atomics path: the fallback replaces hipBLASLt, and hipBLASLt needs a device HIP can open.
+
 This gate exists because Phase 2 of the original plan is about to be attempted on
 assumptions. If `rocminfo` says `gfx1030` because `HSA_OVERRIDE_GFX_VERSION=10.3.0` is
 exported, every downstream result is about gfx1030.

@@ -30,6 +30,7 @@ is where its first two rows get answered.
 
 | probe | command | record | why it is here |
 | --- | --- | --- | --- |
+| **kfd accepted the 580 at all** | `journalctl -k \| grep 'rejects atomics'`, `grep flags /sys/class/kfd/kfd/topology/nodes/*/io_links/*/properties`, `lspci -vvv` `DevCap2`/`DevCtl2` | present/absent, and the raw flags | this is the precondition for every other 580 probe: on a platform without PCIe atomics `amdkfd` skips the device and `rocminfo` simply will not list it. Gate 0's atomics section reports it; a missing device here is a refusal, not an absence |
 | device present and named | `rocminfo` | agent name, `gfx` target, marketing name | a `gfx1031` reported as `gfx1030` changes which logic documents are legal |
 | wave width as the runtime sees it | `rocminfo \| grep -i wave` | 32 or 64 | the whole kernel family is chosen by this; `rllConvWaveFromArch` refuses an unknown name rather than guessing |
 | CU count | `rocminfo` | 36 (580) / 40 (6700 XT) | decides whether a kernel has enough waves in flight — the argument against the two-row wave32 kernel is exactly this number |

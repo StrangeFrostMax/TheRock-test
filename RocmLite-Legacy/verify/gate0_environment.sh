@@ -48,6 +48,125 @@ else
   info "clang not on PATH; skipping the offload-arch probe"
 fi
 
+# ---------------------------------------------------------------------------------------------
+# PCIe atomics, before the device list rather than after it
+#
+# On a platform whose root complex does not route PCIe atomics, `amdkfd` refuses `gfx803` before
+# any library is loaded -- `kfd_device.c`, legacy branch:
+#
+#     if (asic_type != CHIP_HAWAII && !vf)
+#             kfd->device_info.needs_pci_atomics = true;
+#     ...
+#     if (!kfd->pci_atomic_requested && kfd->device_info.needs_pci_atomics &&
+#         (!kfd->device_info.no_atomic_fw_version ||
+#          kfd->mec_fw_version < kfd->device_info.no_atomic_fw_version)) {
+#             dev_info(kfd_device, "skipped device %x:%x, PCI rejects atomics %d<%d\n", ...);
+#             return false;
+#     }
+#
+# Polaris is never given a `no_atomic_fw_version`, which is the firmware escape newer ASICs have
+# (145 for Navi1x, 92/14/3 for Navi2x, RS64-dependent for GFX11). So on such a platform the card
+# is simply absent from `rocminfo`, and without this section the previous block would report
+# "gfx803 not present in this machine" -- true, and the wrong explanation. Nothing in this
+# repository can fix that: the fallback replaces hipBLASLt, and hipBLASLt needs a device that
+# HIP can open. `HSA_OVERRIDE_GFX_VERSION` does not help either; it lies about the ISA, not the bus.
+#
+# The flags are decoded from `kfd_crat.h`: ENABLED 1<<0, NON_COHERENT 1<<1,
+# NO_ATOMICS_32_BIT 1<<2 (0x4), NO_ATOMICS_64_BIT 1<<3 (0x8), NO_PEER_TO_PEER_DMA 1<<4 (0x10),
+# BI_DIRECTIONAL 1<<31. Not 0x200/0x400 -- those bits are in `CRAT_IOLINK_FLAGS_RESERVED_MASK`.
+echo "== pcie atomics =="
+atomics_blocked=0
+
+decode_iolink_flags() {
+  local raw="${1:-0}" f names=""
+  f=$((raw))
+  (( f & 0x01 )) && names="$names ENABLED"
+  (( f & 0x02 )) && names="$names NON_COHERENT"
+  (( f & 0x04 )) && names="$names NO_ATOMICS_32"
+  (( f & 0x08 )) && names="$names NO_ATOMICS_64"
+  (( f & 0x10 )) && names="$names NO_PEER_TO_PEER_DMA"
+  (( f & 0x80000000 )) && names="$names BI_DIRECTIONAL"
+  if [ -z "$names" ]; then names=" (no known bit set)"; fi
+  printf '%s' "${names# }"
+}
+
+# 1. Did kfd skip a device for want of atomics? This is the authoritative answer, and the one the
+#    hardware session needs before it starts blaming a library.
+klog=""
+if command -v journalctl >/dev/null 2>&1; then
+  klog="$(journalctl -k -b 2>/dev/null | tail -5000 || true)"
+fi
+if [ -z "$klog" ] && [ -r /var/log/kern.log ]; then klog="$(tail -5000 /var/log/kern.log 2>/dev/null || true)"; fi
+if [ -n "$klog" ]; then
+  skipped="$(printf '%s\n' "$klog" | grep -i 'rejects atomics' | tail -5 || true)"
+  if [ -n "$skipped" ]; then
+    atomics_blocked=1
+    bad "kfd skipped a device because the platform rejects PCIe atomics:"
+    printf '        %s\n' "$skipped"
+    info "that card is unusable by HIP/ROCR here, whatever library is loaded; the fallback is not a workaround and HSA_OVERRIDE_GFX_VERSION does not address it"
+  else
+    kfd_lines="$(printf '%s\n' "$klog" | grep -i 'amdkfd\|kfd:' | grep -i 'skipped\|atomic' | tail -3 || true)"
+    if [ -n "$kfd_lines" ]; then
+      info "kfd mentions skipping/atomics but not the atomics refusal:"
+      printf '        %s\n' "$kfd_lines"
+    else
+      ok "no 'rejects atomics' line in the kernel log"
+    fi
+  fi
+else
+  info "kernel log not readable (needs root or journal access); the topology flags below still answer it"
+fi
+
+# 2. The KFD topology, which is the same information without needing the log. 0x4/0x8 set means
+#    the platform blocks 32-bit/64-bit atomics on that link.
+shopt -s nullglob
+io_links=(/sys/class/kfd/kfd/topology/nodes/*/io_links/*/properties)
+shopt -u nullglob
+if [ ${#io_links[@]} -eq 0 ]; then
+  info "no /sys/class/kfd .../io_links properties (no kfd, or no supported GPU)"
+else
+  for props in "${io_links[@]}"; do
+    raw="$(awk '$1=="flags"{print $2; exit}' "$props" 2>/dev/null || true)"
+    [ -n "$raw" ] || continue
+    names="$(decode_iolink_flags "$raw")"
+    node="$(printf '%s' "$props" | sed -E 's#.*/nodes/([0-9]+)/io_links/([0-9]+)/properties#node \1 link \2#')"
+    case "$names" in
+      *NO_ATOMICS_32*|*NO_ATOMICS_64*)
+        atomics_blocked=1
+        info "$node: flags=$raw -> $names -- this link blocks PCIe atomics; gfx803 needs them" ;;
+      *)
+        ok "$node: flags=$raw -> $names" ;;
+    esac
+  done
+fi
+
+# 3. What the PCIe hierarchy advertises, when lspci can see it. DevCap2 routing is required on the
+#    upstream bridges and DevCtl2.AtomicOp_Requester_Enable on the endpoint (AMD's "How ROCm uses
+#    PCIe atomics"); `lspci -vvv` needs root to print the extended capabilities.
+if command -v lspci >/dev/null 2>&1; then
+  seen_amd=0
+  for bdf in $(lspci -D -nn 2>/dev/null | awk '/\[1002:/ && /(VGA compatible|Display controller|3D controller)/{print $1}'); do
+    seen_amd=1
+    caps="$(lspci -vvv -s "$bdf" 2>/dev/null | grep -E 'AtomicOpsCap|AtomicOpsCtl' | tr -s ' ' | tr '\n' ';' || true)"
+    if [ -z "$caps" ]; then
+      info "$bdf: DevCap2/DevCtl2 not readable (lspci -vvv as root prints them)"
+      continue
+    fi
+    case "$caps" in
+      *Routing+*ReqEn+*) ok "$bdf: atomic routing advertised and requester enabled" ;;
+      *Routing+*)        info "$bdf: upstream advertises atomic routing but the requester is not enabled: $caps" ;;
+      *)                 info "$bdf: upstream does not advertise atomic routing: $caps" ;;
+    esac
+  done
+  [ "$seen_amd" -eq 1 ] || info "no AMD display device in lspci"
+else
+  info "lspci missing; cannot read DevCap2/DevCtl2"
+fi
+
+if [ "$atomics_blocked" -eq 1 ]; then
+  info "verdict: PCIe atomics are not usable on this platform -- expect gfx803 to be skipped by kfd"
+fi
+
 echo "== devices =="
 have_legacy=0
 if command -v rocminfo >/dev/null 2>&1; then
@@ -74,7 +193,12 @@ if [ "${HSA_OVERRIDE_GFX_VERSION:-}" != "" ]; then
 "not evidence about native gfx1031 code. Unset it for gate 2/3."
 fi
 if [ "$have_legacy" -eq 0 ]; then
-  info "neither target GPU is present; gates 2 and 3 will SKIP"
+  if [ "${atomics_blocked:-0}" -eq 1 ]; then
+    info "neither target GPU is present -- and the atomics section above says why: a platform without"
+    info "PCIe atomics gets gfx803 skipped by kfd, so \"not present\" here means \"refused before us\""
+  else
+    info "neither target GPU is present; gates 2 and 3 will SKIP"
+  fi
 fi
 
 echo "== compile the change set =="
