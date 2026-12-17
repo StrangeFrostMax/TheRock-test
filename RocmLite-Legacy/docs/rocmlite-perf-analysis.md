@@ -97,6 +97,16 @@ Graph wall 601.7 -> 355.6 ms for the same 2 graph computes. End-to-end:
 1.5B pp512 833 -> 1546 t/s; DeepSeek-Coder-V2-Lite pp128 117 -> 194.5 t/s,
 tg8 32.7 -> 38.0 t/s.
 
+Round 3: the same subblock-per-lane layout for Q6_K (lane owns one 16-value
+scale group = 4 sdot4 per scale application; 32 lanes = 2 blocks):
+1.5B pp512 1546 -> 1647 t/s, DeepSeek pp128 195.3 / tg8 38.1. Decode is
+unchanged (86.5 t/s on 1.5B): it is weight-bandwidth bound, not issue bound.
+
+MUL_MAT_ID still uses the 8-value-per-lane layout; unlike MUL_MAT it gets no
+weight reuse across tokens (one wave per token), so the next step there is
+expert-grouped execution (sort tokens by expert, then run a grouped GEMM),
+not a lane-layout change.
+
 Separate one-time cost: `copy_h2d` 119.7 ms for 984 MB (8.2 GB/s) during model load.
 Graph idle (split copies / sync) 18.9 ms for 2 graph computes.
 
