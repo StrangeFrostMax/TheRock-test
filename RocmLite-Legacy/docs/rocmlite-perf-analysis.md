@@ -255,3 +255,24 @@ then ReBAR verification. No change ships without before/after numbers.
 | P2 | Fold/share quant_q8 | kernel | ~4% + one less launch | bench |
 | P2 | Attention tile in LDS | kernel | up to ~2x attn | bench |
 | P3 | int4 sdot8 (quality-gated) | research | 2x MAC ceiling | LongBench-style eval |
+
+
+## ggml-rocmlite 6700 XT finetune — measured A/B log (Dec 2026, 1.5B Q4_K_M, `-ngl 99 -c 4096 -b 1024`, 8 graphs / 6690 nodes, one GPU process per run)
+
+| default history | prompt t/s | wall ms | flash_attn ms | mul_mat_q4k ms |
+|---|---:|---:|---:|---:|
+| session start (FA2 scalar restore pending) | 814.8 | 4059 | 2176.1 | 1148.9 |
+| +2-token FA restore, ALiBi-safe both-ok, 8-wave split | 936.4 | 3382.4 | 1688.5 | 1148.9 |
+| +vec-FA packed f16x2 (llama.cpp fattn-vec mapping) | 1002.6 | 3161.0 | 1461.8 | 1164.0 |
+| +GLDS inter-head packing (K/V staged in LDS per ic, warp per head-token) | 1062.6 | 2988.6 | 1300.0 | 1158.6 |
+| +fdot2 (V_DOT2_F32_F16) KQ dot | 1080.0 | 2942.0 | 1252.2 | 1156.8 |
+| +MMQ register-blocked RT=2 row tile | **1164.7** | **2731.2** | 1250.5 | **949.1** |
+
+GQA note: model has n_gqa=6 (12 Q heads / 2 KV heads); pre-GLDS the K/V row was read 6x per ic.
+A/B regressed and kept off: LDS-staged FA (3701.6 ms), causal max-skip (broke ALiBi), 16-wave/512T,
+contiguous KV split, in-kernel split-KV, MMQ BT=8/BT=32, wpc=16 (launch failure), RT=4 MMQ tile,
+packed-G-heads (VGPR spills, 5424 ms).
+Env knobs (defaults on): `GGML_ROCMLITE_FA_VEC/FA_GLDS/FA_FDOT2=0` opt-outs, `GGML_ROCMLITE_FA_GHEAD=<G>`
+register-packed heads A/B, `GGML_ROCMLITE_Q4K_MMQ_TILE=0` (off) / `4` (A/B), plus prior knobs
+(`FA1`, `Q4K_TILE`, `Q4K_WPC`, `H2D_MODE`, `TRACE`, `NO_FUSE_RMS`).
+Backend sources mirrored at `ggml-rocmlite/` (from the llama.cpp tree, branch rocmlite-backend).

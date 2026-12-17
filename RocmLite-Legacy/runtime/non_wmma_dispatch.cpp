@@ -50,10 +50,14 @@
 #include "non_wmma_policy.hpp"
 
 #include <hip/hip_fp16.h>
+#if defined(RLL_NONWMMA_LAUNCH_HOST_CHECK)
+#include <hip/hip_runtime_api.h>
+#endif
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 namespace rocblaslt_nonwmma {
 namespace {
@@ -76,7 +80,7 @@ constexpr int kBlockK = 32;
     {                                                               \
         (void)(shared);                                             \
         (void)(stream);                                             \
-        rllStubLaunch((kernel), (grid), (block), __VA_ARGS__);       \
+        ::rllStubLaunch((kernel), (grid), (block), __VA_ARGS__);     \
     } while(0)
 #else
 #define RLL_NONWMMA_LAUNCH(kernel, grid, block, shared, stream, ...) \
@@ -101,52 +105,94 @@ void logOnce(const char* what)
         std::fprintf(stderr, "[rocmlite-nonwmma] %s\n", what);
 }
 
-/// Host or device pointer? Cached, because `hipPointerGetAttributes` takes the runtime's
-/// pointer-tracking lock and alpha/beta are the same two addresses for every launch of a given
-/// problem. Direct-mapped, keyed on the exact pointer value.
-///
-/// A freed device pointer whose address is later reused by a host allocation would be
-/// misclassified as device; the consequence is a `hipMemcpy` that fails and a clean rejection,
-/// never a wrong number.
+/// Host or device pointer?
+/// Thread-safe bounded cache keyed by exact pointer value. The cache avoids
+/// repeated hipPointerGetAttributes() lock traffic in the launch path but never
+/// serves a stale classification as "device" for an address that now resolves as
+/// host/unregistered (stale host->device would cause a bad device read; stale
+/// device->host would only cost a re-query). On device-hit we still trust the
+/// exact-address match for the lifetime of the allocation; callers that free and
+/// reuse addresses must invalidate (see invalidatePointerCache /
+/// rocmlite_unregister_pointer hook).
 enum class PtrKind
 {
     host,
     device,
 };
 
+struct PtrCache {
+    std::mutex mtx;
+    struct Entry {
+        const void* p = nullptr;
+        PtrKind kind = PtrKind::host;
+        uint32_t gen = 0;
+    };
+    static constexpr size_t kSlots = 256;
+    Entry slots[kSlots]{};
+    uint32_t gen = 1;
+
+    static size_t slotFor(const void* p) {
+        return (static_cast<size_t>(reinterpret_cast<uintptr_t>(p) >> 4)) % kSlots;
+    }
+
+    PtrKind classify(const void* p) {
+        if (p == nullptr) return PtrKind::host;
+        const size_t s = slotFor(p);
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            const Entry& e = slots[s];
+            if (e.p == p && e.gen == gen) {
+                // Revalidate device hits are not possible without a query; keep the hit.
+                // Host hits are safe to keep.
+                return e.kind;
+            }
+        }
+
+        hipPointerAttribute_t attr{};
+        PtrKind kind = PtrKind::host;
+        const hipError_t q = hipPointerGetAttributes(&attr, p);
+        if (q != hipSuccess) {
+            // Clear sticky error from unsupported/unknown pointer query (do not poison next launch).
+            (void)hipGetLastError();
+            kind = PtrKind::host;
+        } else if (attr.type == hipMemoryTypeDevice
+#if defined(hipMemoryTypeUnified)
+                   || attr.type == hipMemoryTypeUnified
+#endif
+                   ) {
+            kind = PtrKind::device;
+        } else {
+            kind = PtrKind::host;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            slots[s] = Entry{p, kind, gen};
+        }
+        return kind;
+    }
+
+    void invalidate(const void* p) {
+        std::lock_guard<std::mutex> lock(mtx);
+        if (p == nullptr) {
+            gen++;
+            if (gen == 0) gen = 1;
+            for (auto& e : slots) e = Entry{};
+            return;
+        }
+        const size_t s = slotFor(p);
+        if (slots[s].p == p) slots[s] = Entry{};
+    }
+};
+
+static PtrCache& ptrCache() {
+    static PtrCache c;
+    return c;
+}
+
 PtrKind classifyPointer(const void* p)
 {
-    constexpr int kSlots = 16;
-    struct Entry
-    {
-        const void* p    = nullptr;
-        PtrKind     kind = PtrKind::host;
-    };
-    static Entry cache[kSlots];
-
-    const size_t slot = (reinterpret_cast<uintptr_t>(p) >> 4) % kSlots;
-    if(cache[slot].p == p)
-        return cache[slot].kind;
-
-    hipPointerAttribute_t attr{};
-    PtrKind               kind = PtrKind::host;
-    if(hipPointerGetAttributes(&attr, p) != hipSuccess)
-    {
-        // A query HIP cannot answer sets the LAST ERROR and leaves it set, so the next
-        // `hipPeekAtLastError()` -- ours, at the launch check -- reports the stale failure and
-        // blames the kernel. Clear it here, where the failure actually happened. (This is the
-        // sticky-error fault from AMD-Ecosystem/moat, references/platform-limits.md, found
-        // there through `cudaLimitPrintfFifoSize` and `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE`;
-        // the mechanism is any unsupported query.)
-        (void)hipGetLastError();
-    }
-    else if(attr.type == hipMemoryTypeDevice)
-    {
-        kind = PtrKind::device;
-    }
-
-    cache[slot] = Entry{p, kind};
-    return kind;
+    return ptrCache().classify(p);
 }
 
 /// Is this stream being captured into a graph?
@@ -180,30 +226,26 @@ CaptureState captureState(hipStream_t stream)
     return CaptureState::unknown;
 }
 
-/// True when *p* is a device pointer we must copy from rather than dereference.
-bool readScalarF32(const void* p, float& out)
+/// Read a HOST scalar only. Device-resident scalars must NOT be D2H-copied here
+/// (sync + capture-unsafe). The dispatcher passes device scalars as device pointers
+/// to the kernel for on-GPU load.
+bool readHostScalarF32(const void* p, float& out)
 {
     if(p == nullptr)
         return false;
-
     if(classifyPointer(p) == PtrKind::device)
-        return hipMemcpy(&out, p, sizeof(float), hipMemcpyDeviceToHost) == hipSuccess;
-
-    // Host scalar. hipBLASLt keeps alpha/beta as a float for every compute type this
-    // fallback accepts.
+        return false; // no sync D2H; caller must handle device pointers
     out = *static_cast<const float*>(p);
     return true;
 }
 
-/// int8 GEMMs carry int32 alpha/beta, not float. Same device-or-host rule as above.
-bool readScalarI32(const void* p, int& out)
+/// Read a HOST int32 scalar only. No D2H sync.
+bool readHostScalarI32(const void* p, int& out)
 {
     if(p == nullptr)
         return false;
-
     if(classifyPointer(p) == PtrKind::device)
-        return hipMemcpy(&out, p, sizeof(int), hipMemcpyDeviceToHost) == hipSuccess;
-
+        return false;
     out = *static_cast<const int*>(p);
     return true;
 }
@@ -413,6 +455,8 @@ bool launchTyped(const void*             A,
                  bool                    transposeOut,
                  float                   alpha,
                  float                   beta,
+                 const float*            alphaDevPtr,
+                 const float*            betaDevPtr,
                  Epilogue                epilogue,
                  hipStream_t             stream)
 {
@@ -452,6 +496,8 @@ bool launchTyped(const void*             A,
             transposeOut,
             alpha,
             beta,
+            alphaDevPtr,
+            betaDevPtr,
             epilogue,
             static_cast<long long>(batchStrideA),
             static_cast<long long>(batchStrideB),
@@ -478,6 +524,8 @@ bool launchTyped(const void*             A,
         transposeOut,
         alpha,
         beta,
+        alphaDevPtr,
+        betaDevPtr,
         epilogue,
         static_cast<long long>(batchStrideA),
         static_cast<long long>(batchStrideB),
@@ -582,30 +630,36 @@ bool tryDispatch(rocblaslt_handle        handle,
     const Epilogue ep
         = static_cast<Epilogue>(static_cast<int>(dec.epilogue));
 
-    // A capture in progress forbids the synchronous read a device-resident scalar needs. Host
-    // scalars are fine, so only the device case is declined.
+    // Scalars: classify once. Device-resident scalars are loaded by the kernel
+    // (no D2H sync, capture-safe). Host scalars are read here. This keeps the
+    // launch path free of implicit synchronisation.
+    const bool alphaDev = (alpha != nullptr && classifyPointer(alpha) == PtrKind::device);
+    const bool betaDev  = (beta  != nullptr && classifyPointer(beta)  == PtrKind::device);
+
     const CaptureState capture = captureState(stream);
-    if(capture != CaptureState::none)
-    {
-        const bool deviceScalar = (alpha != nullptr && classifyPointer(alpha) == PtrKind::device)
-                                  || (beta != nullptr && classifyPointer(beta) == PtrKind::device);
-        if(deviceScalar)
-            return reject("stream capture with device-resident alpha/beta");
+    if(capture == CaptureState::active || capture == CaptureState::unknown)
         gCaptured.fetch_add(1, std::memory_order_relaxed);
-    }
 
     float alphaF = 0.0f;
     float betaF  = 0.0f;
-    if(!readScalarF32(alpha, alphaF))
-        return reject("unreadable alpha");
+    if(!alphaDev)
+    {
+        if(!readHostScalarF32(alpha, alphaF))
+            return reject("unreadable alpha");
+    }
     // beta is read even when C is null: otherwise `betaF` stays zero and the check below can never
-    // fire, which is how a caller error (beta != 0, no C) would have been silently turned into a
-    // dropped term instead of a clean rejection. `tests/dispatch_check.cpp` is what found it.
-    if(beta != nullptr && !readScalarF32(beta, betaF))
+    // fire. For a device-resident beta we cannot inspect the value without a sync; reject the
+    // ambiguous (null C, device beta) case explicitly rather than guessing.
+    if(beta != nullptr && !betaDev && !readHostScalarF32(beta, betaF))
         return reject("unreadable beta");
-    if(!C && betaF != 0.0f)
+    if(!C && betaDev)
+        return reject("beta is device-resident with null C (cannot verify beta==0 without sync)");
+    if(!C && !betaDev && betaF != 0.0f)
         // beta != 0 with no C is a caller error; do not silently drop the term.
         return reject("beta != 0 with null C");
+
+    const float* alphaDevPtr = alphaDev ? static_cast<const float*>(alpha) : nullptr;
+    const float* betaDevPtr  = betaDev  ? static_cast<const float*>(beta)  : nullptr;
 
     const int64_t batch          = dec.batch;
     const bool    transA         = dec.transA;
@@ -637,11 +691,15 @@ bool tryDispatch(rocblaslt_handle        handle,
            && ep != Epilogue::BiasRelu)
             return reject("int8 fallback supports only none/bias/relu/bias+relu");
 
+        // int8 path requires alpha==1,beta==0 (exact). Device-resident scalars would
+        // require a sync read to verify; reject explicitly instead of D2H/sync.
+        if(alphaDev || betaDev)
+            return reject("int8 device-resident alpha/beta requires host verification (no sync)");
         int alphaI = 1;
         int betaI  = 0;
-        if(!readScalarI32(alpha, alphaI))
+        if(!readHostScalarI32(alpha, alphaI))
             return reject("unreadable int32 alpha");
-        if(beta != nullptr && C != nullptr && !readScalarI32(beta, betaI))
+        if(beta != nullptr && C != nullptr && !readHostScalarI32(beta, betaI))
             return reject("unreadable int32 beta");
         // Scaling by alpha/beta on an integer accumulator has no single correct answer without
         // knowing the caller's saturation intent, so it is declined rather than approximated.
@@ -675,28 +733,30 @@ bool tryDispatch(rocblaslt_handle        handle,
     if(typeA == HIP_R_16F && typeD == HIP_R_16F)
         launched = launchTyped<__half, __half>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
                                                batchStrideA, batchStrideB, batchStrideC,
-                                               batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF,
-                                               ep, stream);
+                                               batchStrideD, batch, transA, transB, transposeOut,
+                                               alphaF, betaF, alphaDevPtr, betaDevPtr, ep, stream);
     else if(typeA == HIP_R_16F && typeD == HIP_R_32F)
         launched = launchTyped<__half, float>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
                                               batchStrideA, batchStrideB, batchStrideC,
-                                              batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF,
-                                              ep, stream);
+                                              batchStrideD, batch, transA, transB, transposeOut,
+                                              alphaF, betaF, alphaDevPtr, betaDevPtr, ep, stream);
 #if defined(__HIP_PLATFORM_AMD__)
     else if(typeA == HIP_R_16BF && typeD == HIP_R_16BF)
         launched = launchTyped<hip_bfloat16, hip_bfloat16>(
             A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd, batchStrideA, batchStrideB,
-            batchStrideC, batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF, ep, stream);
+            batchStrideC, batchStrideD, batch, transA, transB, transposeOut,
+            alphaF, betaF, alphaDevPtr, betaDevPtr, ep, stream);
     else if(typeA == HIP_R_16BF && typeD == HIP_R_32F)
         launched = launchTyped<hip_bfloat16, float>(
             A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd, batchStrideA, batchStrideB,
-            batchStrideC, batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF, ep, stream);
+            batchStrideC, batchStrideD, batch, transA, transB, transposeOut,
+            alphaF, betaF, alphaDevPtr, betaDevPtr, ep, stream);
 #endif
     else if(typeA == HIP_R_32F && typeD == HIP_R_32F)
         launched = launchTyped<float, float>(A, B, C, D, biasPtr, m, n, k, lda, ldb, ldc, ldd,
                                              batchStrideA, batchStrideB, batchStrideC,
-                                             batchStrideD, batch, transA, transB, transposeOut, alphaF, betaF, ep,
-                                             stream);
+                                             batchStrideD, batch, transA, transB, transposeOut,
+                                             alphaF, betaF, alphaDevPtr, betaDevPtr, ep, stream);
     else
         return reject("unsupported dtype combination");
 

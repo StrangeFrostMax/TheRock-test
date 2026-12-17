@@ -225,6 +225,8 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernel(const TIn* __restrict_
                                                           bool          transposeOut,
                                                           float         alpha,
                                                           float         beta,
+                                                          const float* __restrict__ alpha_dev,
+                                                          const float* __restrict__ beta_dev,
                                                           Epilogue      epilogue,
                                                           long long     strideA,
                                                           long long     strideB,
@@ -319,6 +321,9 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernel(const TIn* __restrict_
     }
 
     // ---- epilogue: alpha/beta, per-N bias, activation, row-major store
+    // Alpha/beta may live in device memory: load on-device (no host D2H sync, capture-safe).
+    const float a = alpha_dev ? *alpha_dev : alpha;
+    const float bscale = beta_dev ? *beta_dev : beta;
 #pragma unroll
     for(int m = 0; m < TM; ++m)
     {
@@ -332,14 +337,14 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernel(const TIn* __restrict_
             if(gc >= N)
                 continue;
 
-            float v = alpha * acc[m][n];
-            if(beta != 0.0f && Cb != nullptr)
-                v += beta * rllToFloat<TOut>(
+            float v = a * acc[m][n];
+            if(bscale != 0.0f && Cb != nullptr)
+                v += bscale * rllToFloat<TOut>(
                     Cb[transposeOut ? gc * ldc + gr : gr * ldc + gc]);
 
-            const float b = (hasBias(epilogue) && bias != nullptr) ? rllToFloat<TOut>(bias[gc]) : 0.0f;
+            const float bb = (hasBias(epilogue) && bias != nullptr) ? rllToFloat<TOut>(bias[gc]) : 0.0f;
             Db[transposeOut ? gc * ldd + gr : gr * ldd + gc]
-                = rllFromFloat<TOut>(applyEpilogue(v, b, epilogue));
+                = rllFromFloat<TOut>(applyEpilogue(v, bb, epilogue));
         }
     }
 }
@@ -393,6 +398,8 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
                                                            bool           transposeOut,
                                                            float          alpha,
                                                            float          beta,
+                                                           const float* __restrict__ alpha_dev,
+                                                           const float* __restrict__ beta_dev,
                                                            Epilogue       epilogue,
                                                            long long      strideA,
                                                            long long      strideB,
@@ -485,6 +492,9 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
         __syncthreads();
     }
 
+    // Alpha/beta may live in device memory: load on-device (no host D2H sync, capture-safe).
+    const float a = alpha_dev ? *alpha_dev : alpha;
+    const float bscale = beta_dev ? *beta_dev : beta;
 #pragma unroll
     for(int m = 0; m < TM; ++m)
     {
@@ -498,14 +508,14 @@ __global__ __launch_bounds__(256) void gemmEpilogueKernelH(const __half* __restr
             if(gc >= N)
                 continue;
 
-            float v = alpha * acc[m][n];
-            if(beta != 0.0f && Cb != nullptr)
-                v += beta * rllToFloat<TOut>(
+            float v = a * acc[m][n];
+            if(bscale != 0.0f && Cb != nullptr)
+                v += bscale * rllToFloat<TOut>(
                     Cb[transposeOut ? gc * ldc + gr : gr * ldc + gc]);
 
-            const float b = (hasBias(epilogue) && bias != nullptr) ? rllToFloat<TOut>(bias[gc]) : 0.0f;
+            const float bb = (hasBias(epilogue) && bias != nullptr) ? rllToFloat<TOut>(bias[gc]) : 0.0f;
             Db[transposeOut ? gc * ldd + gr : gr * ldd + gc]
-                = rllFromFloat<TOut>(applyEpilogue(v, b, epilogue));
+                = rllFromFloat<TOut>(applyEpilogue(v, bb, epilogue));
         }
     }
 }
