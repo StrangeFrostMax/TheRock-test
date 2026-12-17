@@ -1036,6 +1036,132 @@ void rl_get_rows_t_kernel(const char * __restrict__ table, const char * __restri
     }
 }
 
+// Decode FA (<=4 warps/block, n_batch small): packed f16x2 K/V loads and a
+// V_DOT2_F32_F16 KQ dot (Q packed to half2 once). Same mapping family as the
+// prefill vec kernel (d = lane*2 + e*64). ALiBi/mask/softcap preserved.
+// Gate: GGML_ROCMLITE_FA_DVEC (default on, '0' opts out).
+__global__ __launch_bounds__(128)
+void rl_flash_attn_dvec_kernel(const float * __restrict__ Q,
+                               const uint16_t * __restrict__ K,
+                               const uint16_t * __restrict__ V,
+                               const uint16_t * __restrict__ MASK,
+                               float * __restrict__ DST,
+                               int DK, int DV, int n_head, int n_head_kv, int n_batch, int n_kv,
+                               int k_ne3, int v_ne3,
+                               int64_t q_nb1, int64_t q_nb2, int64_t q_nb3,
+                               int64_t k_nb1, int64_t k_nb2, int64_t k_nb3,
+                               int64_t v_nb1, int64_t v_nb2, int64_t v_nb3,
+                               int64_t m_nb1, int64_t m_nb2, int64_t m_nb3,
+                               int m_ne1, int m_ne2, int m_ne3,
+                               int64_t d_nb1, int64_t d_nb2, int64_t d_nb3,
+                               float scale, float max_bias, float logit_softcap) {
+    const int lane = threadIdx.x & 31;
+    const int warp = threadIdx.x >> 5;
+    const int h  = blockIdx.x;
+    const int b  = blockIdx.y;
+    const int s  = blockIdx.z;
+    const int rk2 = n_head / n_head_kv;
+    const int kh = h / rk2;
+    const int nq2 = DK / 64;
+    const int nv2 = DV / 64;
+
+    float qv[8];
+    __half2 qh[8];
+    const char * qrow = reinterpret_cast<const char *>(Q) + b * q_nb1 + h * q_nb2 + s * q_nb3;
+    for (int e = 0; e < nq2; ++e) {
+        const int d = lane*2 + e*64;
+        qv[e*2+0] = d < DK ? *reinterpret_cast<const float *>(qrow + d * 4) : 0.0f;
+        qv[e*2+1] = (d+1) < DK ? *reinterpret_cast<const float *>(qrow + (d+1) * 4) : 0.0f;
+        qh[e] = __halves2half2(__float2half_rn(qv[e*2+0]), __float2half_rn(qv[e*2+1]));
+    }
+    float av[8];
+    for (int e = 0; e < nv2*2; ++e) av[e] = 0.0f;
+
+    float slope = 1.0f;
+    if (max_bias > 0.0f) {
+        int n_head_log2 = 1;
+        while ((n_head_log2 << 1) <= n_head) { n_head_log2 <<= 1; }
+        const float m0 = powf(2.0f, -max_bias / static_cast<float>(n_head_log2));
+        const float m1 = powf(2.0f, -(max_bias / 2.0f) / static_cast<float>(n_head_log2));
+        slope = h < n_head_log2 ? powf(m0, static_cast<float>(h + 1))
+                                : powf(m1, static_cast<float>(2 * (h - n_head_log2) + 1));
+    }
+    const int k_s = s % k_ne3;
+    const int v_s = s % v_ne3;
+    const int m_b = b % m_ne1;
+    const int m_h = h % m_ne2;
+    const int m_s = s % m_ne3;
+    const char * mask_row = MASK ? (reinterpret_cast<const char *>(MASK) + m_b * m_nb1 + m_h * m_nb2 + m_s * m_nb3) : nullptr;
+
+    float M = -INFINITY;
+    float S = 0.0f;
+    const float lg2e = 1.4426950408889634f;
+    const int kv_limit = (mask_row && m_ne1 == n_batch) ? (n_kv - n_batch + b + 1) : n_kv;
+    const int kv_lim = kv_limit > n_kv ? n_kv : (kv_limit < 0 ? 0 : kv_limit);
+
+    for (int ic = warp; ic < kv_lim; ic += 4) {
+        float mv = 0.0f;
+        if (mask_row) {
+            const float m = rllHalfToFloat(*reinterpret_cast<const uint16_t *>(mask_row + static_cast<int64_t>(ic) * 2));
+            if (m == -INFINITY) continue;
+            mv = m * slope * lg2e;
+        }
+        const char * krow = reinterpret_cast<const char *>(K) + static_cast<int64_t>(ic) * k_nb1 + kh * k_nb2 + k_s * k_nb3;
+        float dot = 0.0f;
+        for (int e = 0; e < nq2; ++e) {
+            const int d = lane*2 + e*64;
+            const uint32_t p = *reinterpret_cast<const uint32_t *>(krow + d*2);
+            const __half2 kh2 = __halves2half2(__ushort_as_half((unsigned short)(p & 0xFFFFu)),
+                                               __ushort_as_half((unsigned short)(p >> 16)));
+            dot = __builtin_amdgcn_fdot2(kh2, qh[e], dot, false);
+        }
+        { dot += __shfl_xor(dot,16); dot += __shfl_xor(dot,8); dot += __shfl_xor(dot,4); dot += __shfl_xor(dot,2); dot += __shfl_xor(dot,1); }
+        float sc = dot * scale * lg2e;
+        if (logit_softcap != 0.0f) sc = logit_softcap * tanhf(dot * scale) * lg2e;
+        sc += mv;
+        const float Mold = M;
+        float ms = 1.0f;
+        float vs = 1.0f;
+        if (sc > M) { M = sc; ms = exp2f(Mold - M); for (int e = 0; e < nv2*2; ++e) av[e] *= ms; }
+        else { vs = exp2f(sc - M); }
+        S = S * ms + vs;
+        const char * vrow = reinterpret_cast<const char *>(V) + static_cast<int64_t>(ic) * v_nb1 + kh * v_nb2 + v_s * v_nb3;
+        for (int e = 0; e < nv2; ++e) {
+            const int d = lane*2 + e*64;
+            const uint32_t p = *reinterpret_cast<const uint32_t *>(vrow + d*2);
+            const float v0v = rllHalfToFloat((uint16_t)(p & 0xFFFFu));
+            const float v1v = rllHalfToFloat((uint16_t)(p >> 16));
+            av[e*2+0] = fmaf(v0v, vs, av[e*2+0]);
+            av[e*2+1] = fmaf(v1v, vs, av[e*2+1]);
+        }
+    }
+
+    __shared__ float sh_M[4];
+    __shared__ float sh_S[4];
+    __shared__ float sh_V[4 * 256];
+    if (lane == 0) { sh_M[warp] = M; sh_S[warp] = S; }
+    for (int e = 0; e < nv2; ++e) {
+        const int d = lane*2 + e*64;
+        sh_V[warp*DV + d]     = av[e*2+0];
+        sh_V[warp*DV + d + 1] = av[e*2+1];
+    }
+    __syncthreads();
+    float Mmax = sh_M[0];
+    for (int w = 1; w < 4; ++w) if (sh_M[w] > Mmax) Mmax = sh_M[w];
+    float wscale[4];
+    float total_S = 0.0f;
+    for (int w = 0; w < 4; ++w) {
+        if (sh_M[w] == -INFINITY) { wscale[w] = 0.0f; }
+        else { wscale[w] = exp2f(sh_M[w] - Mmax); total_S += wscale[w] * sh_S[w]; }
+    }
+    for (int d = threadIdx.x; d < DV; d += blockDim.x) {
+        float acc = 0.0f;
+        for (int w = 0; w < 4; ++w) acc += sh_V[w*DV + d] * wscale[w];
+        const float out = total_S > 0.0f ? acc / total_S : 0.0f;
+        *reinterpret_cast<float *>(reinterpret_cast<char *>(DST) + d * 4 + h * d_nb1 + b * d_nb2 + s * d_nb3) = out;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // FLASH_ATTN_EXT: one block (4 warps) per (query head, batch token, stream).
 // Each warp owns a strided subset of KV positions with an online softmax and
@@ -2163,6 +2289,60 @@ void rl_quantize_q8_kernel(const float * __restrict__ x, int8_t * __restrict__ q
     }
 }
 
+
+// Packed int8 quantizer: 4 blocks per warp, float4 loads, one packed uint32
+// store per lane (4 int8). Gate: GGML_ROCMLITE_Q8_PACK (default on, '0' off).
+__global__ __launch_bounds__(128)
+void rl_quantize_q8_pack_kernel(const float * __restrict__ x, int8_t * __restrict__ qx,
+                                float * __restrict__ sx, float * __restrict__ sxs, int rows, int K) {
+    const int nb32 = K / 32;
+    const int64_t total = static_cast<int64_t>(rows) * nb32;
+    const int lane = threadIdx.x & 31;
+    const int j = lane >> 3;      // block within warp group of 4
+    const int p = lane & 7;       // position: elements p*4..p*4+3
+    const int64_t stride = static_cast<int64_t>(gridDim.x) * 4;
+    for (int64_t blk = static_cast<int64_t>(blockIdx.x) * 4 + j; blk < total; blk += stride) {
+        const int64_t m = blk / nb32;
+        const int64_t b = blk - m * nb32;
+        const int64_t xoff = m * K + b * 32 + p * 4;
+        const float4 v4 = *reinterpret_cast<const float4 *>(x + xoff);
+        float v[4] = { v4.x, v4.y, v4.z, v4.w };
+        float amax[4];
+#pragma unroll
+        for (int q = 0; q < 4; ++q) amax[q] = fabsf(v[q]);
+#pragma unroll
+        for (int o = 4; o > 0; o >>= 1) {
+#pragma unroll
+            for (int q = 0; q < 4; ++q) amax[q] = fmaxf(amax[q], __shfl_xor(amax[q], o));
+        }
+        int qv[4];
+        int qsum[4];
+#pragma unroll
+        for (int q = 0; q < 4; ++q) {
+            const float inv = amax[q] > 0.0f ? (127.0f / amax[q]) : 0.0f;
+            int qq = __float2int_rn(v[q] * inv);
+            qq = max(-127, min(127, qq));
+            qv[q] = qq;
+            qsum[q] = qq;
+        }
+#pragma unroll
+        for (int o = 4; o > 0; o >>= 1) {
+#pragma unroll
+            for (int q = 0; q < 4; ++q) qsum[q] += __shfl_xor(qsum[q], o);
+        }
+        uint32_t pk = (static_cast<uint32_t>(static_cast<uint8_t>(qv[0])))
+                    | (static_cast<uint32_t>(static_cast<uint8_t>(qv[1])) << 8)
+                    | (static_cast<uint32_t>(static_cast<uint8_t>(qv[2])) << 16)
+                    | (static_cast<uint32_t>(static_cast<uint8_t>(qv[3])) << 24);
+        *reinterpret_cast<uint32_t *>(qx + xoff) = pk;
+        if (p == 0) {
+            const float sc = amax[0] / 127.0f;
+            sx[blk] = sc;
+            sxs[blk] = sc * static_cast<float>(qsum[0]);
+        }
+    }
+}
+
 template <int BT>
 __global__ __launch_bounds__(32)
 void rl_mul_mat_q4k_q8_kernel(const uint8_t * __restrict__ W,
@@ -2446,6 +2626,77 @@ void rl_launch_mul_mat_q4k_q8_mmq_rt(const uint8_t * w, const int8_t * qx, const
     const dim3 grid((N + rt * wpc - 1) / (rt * wpc), (M + BT - 1) / BT);
     if (rt == 2) rl_mul_mat_q4k_q8_mmq_rt_kernel<BT, 2><<<grid, wpc * 32>>>(w, qx, sx, sxs, y, N, K, M, w_row_stride);
     else         rl_mul_mat_q4k_q8_mmq_rt_kernel<BT, 4><<<grid, wpc * 32>>>(w, qx, sx, sxs, y, N, K, M, w_row_stride);
+}
+
+// Decode GEMV (M <= 4): lane-parallel Q4_K blocks. Lane owns whole blocks
+// (b = lane, +32), so 32 independent load streams per row instead of the
+// serial subblock walk; activations read once per token across the wave.
+template <int MT>
+__global__ __launch_bounds__(32)
+void rl_mul_mat_q4k_q8_gemv_kernel(const uint8_t * __restrict__ W,
+                                   const int8_t * __restrict__ QX,
+                                   const float * __restrict__ SX,
+                                   const float * __restrict__ SXS,
+                                   float * __restrict__ Y,
+                                   int N, int K, int M, int64_t w_row_stride) {
+    const int lane = threadIdx.x & 31;
+    const int row = blockIdx.x;
+    if (row >= N) return;
+    const int nblocks = K / 256;
+    const int nb32 = K / 32;
+    float acc[MT];
+#pragma unroll
+    for (int t = 0; t < MT; ++t) acc[t] = 0.0f;
+    const uint8_t * wrow = W + static_cast<int64_t>(row) * w_row_stride;
+    for (int b = lane; b < nblocks; b += 32) {
+        const rllBlockQ4_K * blk = reinterpret_cast<const rllBlockQ4_K *>(wrow + static_cast<int64_t>(b) * 144);
+        const float d    = rllHalfToFloat(blk->d);
+        const float dmin = rllHalfToFloat(blk->dmin);
+#pragma unroll
+        for (int sb = 0; sb < 8; ++sb) {
+            uint8_t scv, mnv;
+            rllGgufScaleMinK4(blk->scales, sb, &scv, &mnv);
+            const float dl = d * static_cast<float>(scv);
+            const float ml = -dmin * static_cast<float>(mnv);
+            const int c  = sb >> 1;
+            const bool hi = (sb & 1) != 0;
+            const uint32_t * qp = reinterpret_cast<const uint32_t *>(blk->qs + c * 32);
+            uint32_t ww[8];
+#pragma unroll
+            for (int i = 0; i < 8; ++i) {
+                ww[i] = hi ? ((qp[i] >> 4) & 0x0F0F0F0Fu) : (qp[i] & 0x0F0F0F0Fu);
+            }
+            const int xbase = b * 256 + sb * 32;
+#pragma unroll
+            for (int t = 0; t < MT; ++t) {
+                if (t >= M) continue;
+                const int8_t * xp = QX + static_cast<int64_t>(t) * K + xbase;
+                const uint4 xa = *reinterpret_cast<const uint4 *>(xp);
+                const uint4 xb = *reinterpret_cast<const uint4 *>(xp + 16);
+                int d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+                d0 = rl_sdot4(ww[0], xa.x, d0);
+                d1 = rl_sdot4(ww[1], xa.y, d1);
+                d2 = rl_sdot4(ww[2], xa.z, d2);
+                d3 = rl_sdot4(ww[3], xa.w, d3);
+                d0 = rl_sdot4(ww[4], xb.x, d0);
+                d1 = rl_sdot4(ww[5], xb.y, d1);
+                d2 = rl_sdot4(ww[6], xb.z, d2);
+                d3 = rl_sdot4(ww[7], xb.w, d3);
+                const int dot = (d0 + d1) + (d2 + d3);
+                const int sbase = static_cast<int>(t) * nb32 + b * 8 + sb;
+                acc[t] = fmaf(SX[sbase] * dl, static_cast<float>(dot), acc[t]);
+                acc[t] = fmaf(ml, SXS[sbase], acc[t]);
+            }
+        }
+    }
+#pragma unroll
+    for (int t = 0; t < MT; ++t) acc[t] = rl_wave_sum(acc[t]);
+    if (lane == 0) {
+#pragma unroll
+        for (int t = 0; t < MT; ++t) {
+            if (t < M) Y[static_cast<int64_t>(t) * N + row] = acc[t];
+        }
+    }
 }
 
 // Multi-wave CTA Q4_K: WPC independent waves per CTA, each wave one row x BT
@@ -3366,6 +3617,20 @@ extern "C" int rl_launch_mul_mat_q(int qtype,
 }
 
 extern "C" int rl_launch_quantize_q8(const float * x, int8_t * qx, float * sx, float * sxs, int rows, int K) {
+    {
+        const char * pk_env = std::getenv("GGML_ROCMLITE_Q8_PACK");
+        const bool use_pack = (pk_env != nullptr && pk_env[0] == '1') && (K % 32 == 0) &&
+                              ((reinterpret_cast<uintptr_t>(x) % 16) == 0) &&
+                              ((reinterpret_cast<uintptr_t>(qx) % 4) == 0) &&
+                              ((reinterpret_cast<uintptr_t>(sx) % 4) == 0) &&
+                              ((reinterpret_cast<uintptr_t>(sxs) % 4) == 0);
+        if (use_pack) {
+            const int64_t total = static_cast<int64_t>(rows) * (K / 32);
+            const unsigned blocks = static_cast<unsigned>((total + 3) / 4);
+            rl_quantize_q8_pack_kernel<<<blocks > 4096u ? 4096u : blocks, 128>>>(x, qx, sx, sxs, rows, K);
+            return static_cast<int>(hipGetLastError());
+        }
+    }
     if (rows <= 0 || K <= 0 || K % 32 != 0) {
         return 0;
     }
@@ -3594,6 +3859,11 @@ void rl_dispatch_mul_mat_q8(const uint8_t * w, const int8_t * qx, const float * 
                             int N, int K, int M, int64_t w_row_stride) {
     if (QT == 0) {
         const rl_q4k_tile_cfg & cfg = rl_q4k_tile();
+        const char * gemv_env = std::getenv("GGML_ROCMLITE_Q4K_GEMV");
+        if (M >= 1 && M <= 4 && (gemv_env == nullptr || gemv_env[0] != '0')) {
+            rl_mul_mat_q4k_q8_gemv_kernel<4><<<N, 32>>>(w, qx, sx, sxs, y, N, K, M, w_row_stride);
+            return;
+        }
         if (cfg.mmq && M > 1 && std::getenv("GGML_ROCMLITE_Q4K_FORCE_MW") == nullptr) {
             const int wpc = cfg.wpc > 1 ? (cfg.wpc <= 2 ? 2 : (cfg.wpc <= 4 ? 4 : 8)) : 1;
             const int bt = (cfg.bt == 8) ? 8 : (cfg.bt == 32 ? 32 : 16);
@@ -4085,10 +4355,20 @@ extern "C" int rl_launch_flash_attn(int kv_is_f16,
             d_nb[1], d_nb[2], d_nb[3], scale, max_bias, logit_softcap,
             0, n_kv, 1, 0, nullptr, ns);
     } else if (kv_is_f16) {
-        rl_flash_attn_kernel<1><<<grid, 128>>>(q, kp, vp, mask, dst, DK, DV, n_head, n_head_kv, n_batch, n_kv,
-            k_ne3, v_ne3, q_nb[1], q_nb[2], q_nb[3], k_nb[1], k_nb[2], k_nb[3], v_nb[1], v_nb[2], v_nb[3],
-            mp[1], mp[2], mp[3], m_ne1, m_ne2, m_ne3,
-            d_nb[1], d_nb[2], d_nb[3], scale, max_bias, logit_softcap);
+        const char * dvec_env = std::getenv("GGML_ROCMLITE_FA_DVEC");
+        const bool use_dvec = (dvec_env == nullptr || dvec_env[0] != '0') &&
+                              DK % 64 == 0 && DV % 64 == 0 && DK <= 256 && DV <= 256;
+        if (use_dvec) {
+            rl_flash_attn_dvec_kernel<<<grid, 128>>>(q, reinterpret_cast<const uint16_t *>(kp), reinterpret_cast<const uint16_t *>(vp), mask, dst, DK, DV, n_head, n_head_kv, n_batch, n_kv,
+                k_ne3, v_ne3, q_nb[1], q_nb[2], q_nb[3], k_nb[1], k_nb[2], k_nb[3], v_nb[1], v_nb[2], v_nb[3],
+                mp[1], mp[2], mp[3], m_ne1, m_ne2, m_ne3,
+                d_nb[1], d_nb[2], d_nb[3], scale, max_bias, logit_softcap);
+        } else {
+            rl_flash_attn_kernel<1><<<grid, 128>>>(q, kp, vp, mask, dst, DK, DV, n_head, n_head_kv, n_batch, n_kv,
+                k_ne3, v_ne3, q_nb[1], q_nb[2], q_nb[3], k_nb[1], k_nb[2], k_nb[3], v_nb[1], v_nb[2], v_nb[3],
+                mp[1], mp[2], mp[3], m_ne1, m_ne2, m_ne3,
+                d_nb[1], d_nb[2], d_nb[3], scale, max_bias, logit_softcap);
+        }
     } else {
         rl_flash_attn_kernel<0><<<grid, 128>>>(q, kp, vp, mask, dst, DK, DV, n_head, n_head_kv, n_batch, n_kv,
             k_ne3, v_ne3, q_nb[1], q_nb[2], q_nb[3], k_nb[1], k_nb[2], k_nb[3], v_nb[1], v_nb[2], v_nb[3],

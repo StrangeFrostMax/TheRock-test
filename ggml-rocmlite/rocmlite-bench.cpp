@@ -233,6 +233,59 @@ static bool check_accuracy(int qtype, int N, int K, int M) {
         }
         const double rel8 = std::sqrt(e2 / (r2 > 1e-12 ? r2 : 1.0));
         ok8 = rel8 < 2e-2;
+        if (std::getenv("GGML_BENCH_ACC_BIG") != nullptr) {
+            const char * bigv = std::getenv("GGML_BENCH_ACC_BIG");
+            const int Kbig = (bigv[0] == '3' || bigv[0] == '4' || bigv[0] == '5') ? 512 : 1536;
+            const int Mbig = (bigv[0] == '2' || bigv[0] == '4') ? 128 : (bigv[0] == '5') ? 64 : 1024;
+            std::vector<float> xbig((size_t)Mbig * Kbig);
+            for (size_t i = 0; i < xbig.size(); ++i) xbig[i] = ((int)(i * 1103515245u) % 2001 - 1000) / 1000.0f;
+            float * dx2 = nullptr; int8_t * qa = nullptr; int8_t * qb = nullptr;
+            float * sa = nullptr; float * sb2 = nullptr; float * sxa = nullptr; float * sxb = nullptr;
+            if (hipMalloc(&dx2, xbig.size() * sizeof(float)) == hipSuccess &&
+                hipMalloc(&qa, xbig.size()) == hipSuccess && hipMalloc(&qb, xbig.size()) == hipSuccess &&
+                hipMalloc(&sa, (xbig.size()/32) * sizeof(float)) == hipSuccess &&
+                hipMalloc(&sb2, (xbig.size()/32) * sizeof(float)) == hipSuccess &&
+                hipMalloc(&sxa, (xbig.size()/32) * sizeof(float)) == hipSuccess &&
+                hipMalloc(&sxb, (xbig.size()/32) * sizeof(float)) == hipSuccess) {
+                hipMemcpy(dx2, xbig.data(), xbig.size() * sizeof(float), hipMemcpyHostToDevice);
+                float hostamax0 = 0.0f;
+                for (int i = 0; i < 32; ++i) hostamax0 = std::max(hostamax0, std::fabs(xbig[i]));
+                std::printf("  q8pack dbg host amax(block0)=%.6g expected sx=%.6g\n", hostamax0, hostamax0 / 127.0f);
+                _putenv("GGML_ROCMLITE_Q8_PACK=1");
+                int rcb = rl_launch_quantize_q8(dx2, qb, sb2, sxb, Mbig, Kbig);
+                _putenv("GGML_ROCMLITE_Q8_PACK=0");
+                int rca = rl_launch_quantize_q8(dx2, qa, sa, sxa, Mbig, Kbig);
+                std::vector<int8_t> ha(xbig.size()), hb(xbig.size());
+                std::vector<float> hsa(xbig.size()/32), hsb(xbig.size()/32), hxsa(xbig.size()/32), hxsb(xbig.size()/32);
+                hipMemcpy(ha.data(), qa, ha.size(), hipMemcpyDeviceToHost);
+                hipMemcpy(hb.data(), qb, hb.size(), hipMemcpyDeviceToHost);
+                hipMemcpy(hsa.data(), sa, hsa.size()*4, hipMemcpyDeviceToHost);
+                hipMemcpy(hsb.data(), sb2, hsb.size()*4, hipMemcpyDeviceToHost);
+                hipMemcpy(hxsa.data(), sxa, hxsa.size()*4, hipMemcpyDeviceToHost);
+                hipMemcpy(hxsb.data(), sxb, hxsb.size()*4, hipMemcpyDeviceToHost);
+                hipDeviceSynchronize();
+                if (rca == 0 && rcb == 0) {
+                    size_t mismatch = 0; int maxdiff = 0;
+                    for (size_t i = 0; i < ha.size(); ++i) if (ha[i] != hb[i]) { ++mismatch; maxdiff = std::max(maxdiff, std::abs((int)ha[i] - (int)hb[i])); }
+                    size_t smismatch = 0;
+                    for (size_t i = 0; i < hsa.size(); ++i) if (hsa[i] != hsb[i] || hxsa[i] != hxsb[i]) ++smismatch;
+                    std::printf("  q8pack dbg old[0..11]=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d new=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d sx old=%.6g new=%.6g sxs old=%.6g new=%.6g\n",
+                                (int)ha[0],(int)ha[1],(int)ha[2],(int)ha[3],(int)ha[4],(int)ha[5],(int)ha[6],(int)ha[7],(int)ha[8],(int)ha[9],(int)ha[10],(int)ha[11],
+                                (int)hb[0],(int)hb[1],(int)hb[2],(int)hb[3],(int)hb[4],(int)hb[5],(int)hb[6],(int)hb[7],(int)hb[8],(int)hb[9],(int)hb[10],(int)hb[11],
+                                hsa[0], hsb[0], hxsa[0], hxsb[0]);
+                    std::printf("  q8pack big K=%d rows=%d: q mismatch=%zu/%zu (maxdiff %d) sx mismatch=%zu/%zu %s\n",
+                                Kbig, Mbig, mismatch, ha.size(), maxdiff, smismatch, hsa.size(),
+                                (mismatch == 0 && smismatch == 0) ? "MATCH" : "MISMATCH");
+                } else {
+                    std::printf("  q8pack big: launch failed %d/%d\n", rca, rcb);
+                }
+            }
+            if (dx2) hipFree(dx2);
+            if (qa) hipFree(qa); if (qb) hipFree(qb);
+            if (sa) hipFree(sa); if (sb2) hipFree(sb2);
+            if (sxa) hipFree(sxa); if (sxb) hipFree(sxb);
+            _putenv("GGML_ROCMLITE_Q8_PACK=");
+        }
         std::printf("  accuracy8 %s N=%d K=%d M=%d (int8 act + sdot4): max_abs=%.3e rel_L2=%.3e %s\n",
                     qtype == 0 ? "Q4_K" : "Q6_K", N, K, M, mx, rel8, ok8 ? "PASS" : "FAIL");
         break;

@@ -276,3 +276,18 @@ Env knobs (defaults on): `GGML_ROCMLITE_FA_VEC/FA_GLDS/FA_FDOT2=0` opt-outs, `GG
 register-packed heads A/B, `GGML_ROCMLITE_Q4K_MMQ_TILE=0` (off) / `4` (A/B), plus prior knobs
 (`FA1`, `Q4K_TILE`, `Q4K_WPC`, `H2D_MODE`, `TRACE`, `NO_FUSE_RMS`).
 Backend sources mirrored at `ggml-rocmlite/` (from the llama.cpp tree, branch rocmlite-backend).
+
+## Decode-side finetune (llama-bench r2, 1.5B Q4_K_M, pp512/tg32)
+| step | pp512 t/s | tg32 t/s |
+|---|---:|---:|
+| session start | 1758.38 | 86.29 |
+| prefill finetune (vec/GLDS/fdot2 FA, RT=2 MMQ) | 2174.40 | ~ |
+| +decode GEMV (lane-per-block M<=4) + packed decode FA | **2176.91** | **106.95** |
+
+Decode trace decomposition (tiny prompt n=64, TRACE adds sync so absolute t/s distorted):
+mul_mat_q4k 307.5 ms (32%), quant_q8 232.3 ms (24%), add_mul 134.5 ms (14%, launch-bound),
+mul_mat_q6k 70.0 ms, flash_attn 57.4 ms (6%). Decode targets next: quant_q8 pack
+(open bug: in-group shuffle reduce), add_mul fusion/graph-capture, paged KV (Legacy runtime).
+Q4_K GEMV note: lane-per-block mapping gives 32 independent load streams/row; activations
+read once per token across the wave. Open A/B: GGML_ROCMLITE_Q8_PACK=1 (packed int8 stores,
+in-group shuffle reduce bug), GGML_ROCMLITE_FA_DVEC=0 opt-out.
