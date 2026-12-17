@@ -292,3 +292,15 @@ Q4_K GEMV note: lane-per-block mapping gives 32 independent load streams/row; ac
 read once per token across the wave. Open A/B: GGML_ROCMLITE_Q8_PACK=1 (packed int8 stores,
 in-group shuffle reduce bug), GGML_ROCMLITE_FA_DVEC=0 opt-out.
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           
+## Per-step graph capture/replay (experimental, A/B off)
+- `GGML_ROCMLITE_GRAPH_CAP=1`: null-stream kernels captured via hipStreamPerThread
+  (HIP_API_PER_THREAD_DEFAULT_STREAM=1 in the rocmlite target), structure+pointer
+  FNV key, bounded recaptures (<=4), scratch-growth guard, capture-run executed
+  post-instantiate.
+- Evidence: capture/instantiate/launch all succeed on the decode step stream.
+- Correctness gap: replay produced wrong generations ("of of of...") because
+  per-step host-side kernel arguments (e.g. rope n_offs) are baked into the
+  captured graph. Proper fix = per-node arg tracking +
+  hipGraphExecKernelNodeSetParams patching on replay (next iteration).
+- add_mul (134.5 ms decode bucket) is launch-bound; capture-replay or op
+  fusion are the two candidate fixes.

@@ -635,6 +635,13 @@ struct rl_backend_ctx {
     int device;
     void * scratch = nullptr;
     size_t scratch_bytes = 0;
+    void * cap_exec = nullptr;      // hipGraphExec_t for stable-shape graphs
+    unsigned long long cap_key = 0; // structure+pointer key of the captured graph
+    bool cap_attempt = true;        // capture allowed (disabled after a failed capture)
+    int cap_count = 0;              // bounded recaptures
+    unsigned long long seen_key = 0;
+    bool have_seen = false;         // capture only on repeated (stable) shapes
+    bool scratch_grew = false;      // set when ensure_scratch allocates
 #ifdef RL_HAVE_HIPBLASLT
     rl_lt_ctx * lt = nullptr;
 #endif
@@ -648,6 +655,10 @@ static const char * rl_backend_get_name(ggml_backend_t backend) {
 static void rl_backend_free(ggml_backend_t backend) {
     rl_backend_ctx * ctx = static_cast<rl_backend_ctx *>(backend->context);
     rl_h2d_flush();
+    if (ctx && ctx->cap_exec) {
+        hipGraphExecDestroy((hipGraphExec_t) ctx->cap_exec);
+        ctx->cap_exec = nullptr;
+    }
     if (ctx && ctx->scratch) {
         hipDeviceSynchronize();
         hipFree(ctx->scratch);
@@ -670,6 +681,26 @@ struct rl_pending_ev {
     uint64_t host_ns;
 };
 
+// FNV-1a over graph structure + tensor pointers: identical sequence => replay.
+static unsigned long long rl_graph_key(const struct ggml_cgraph * cgraph) {
+    unsigned long long h = 1469598103934665603ULL;
+    auto mix = [&](unsigned long long v) {
+        for (int i = 0; i < 8; ++i) { h ^= (v & 0xFFULL); h *= 1099511628211ULL; v >>= 8; }
+    };
+    mix((unsigned long long) cgraph->n_nodes);
+    for (int i = 0; i < cgraph->n_nodes; i++) {
+        const struct ggml_tensor * n = cgraph->nodes[i];
+        if (n == nullptr) { mix(0xDEAD); continue; }
+        mix((unsigned long long) n->op);
+        mix((unsigned long long) n->type);
+        mix((unsigned long long) (uintptr_t) n->data);
+        mix((unsigned long long) n->ne[0]); mix((unsigned long long) n->ne[1]);
+        mix((unsigned long long) n->ne[2]); mix((unsigned long long) n->ne[3]);
+        for (int k = 0; k < 4; ++k) mix((unsigned long long) (uintptr_t) n->src[k]);
+    }
+    return h;
+}
+
 static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct ggml_cgraph * cgraph) {
     rl_backend_ctx * ctx = static_cast<rl_backend_ctx *>(backend->context);
     hipError_t err = hipSetDevice(ctx->device);
@@ -679,9 +710,38 @@ static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct 
     }
 
     rl_h2d_flush();
-    const bool trace = rl_trace_enabled();
+    ctx->scratch_grew = false;
+    bool trace = rl_trace_enabled();
     const uint64_t t_start = trace ? rl_now_ns() : 0;
     std::vector<rl_pending_ev> pending;
+
+    // Per-step graph capture/replay (A/B: GGML_ROCMLITE_GRAPH_CAP=1).
+    // Replay only when the structure AND all tensor pointers are identical;
+    // capture is attempted after warm-up (scratch stable, no allocs mid-loop).
+    bool capturing = false;
+    if (std::getenv("GGML_ROCMLITE_GRAPH_CAP") != nullptr) {
+        const unsigned long long gkey = rl_graph_key(cgraph);
+        if (ctx->cap_exec != nullptr && gkey == ctx->cap_key) {
+            hipError_t rerr = hipGraphLaunch((hipGraphExec_t) ctx->cap_exec, hipStreamPerThread);
+            if (rerr == hipSuccess) {
+                trace = false;
+                return GGML_STATUS_SUCCESS;
+            }
+            GGML_LOG_ERROR("%s: hipGraphLaunch failed: %s\n", __func__, rl_hip_errstr(rerr));
+            return GGML_STATUS_FAILED;
+        }
+        if (ctx->cap_attempt && ctx->cap_count < 4 && ctx->scratch != nullptr &&
+            ctx->have_seen && gkey == ctx->seen_key && !ctx->scratch_grew) {
+            if (hipStreamBeginCapture(hipStreamPerThread, hipStreamCaptureModeThreadLocal) == hipSuccess) {
+                capturing = true;
+                trace = false; // event timing would distort capture
+            } else {
+                ctx->cap_attempt = false;
+            }
+        }
+        ctx->seen_key = gkey;
+        ctx->have_seen = true;
+    }
 
     auto run = [&](int cat, auto && fn) -> bool {
         rl_pending_ev ev{ cat, nullptr, nullptr, 0 };
@@ -722,6 +782,7 @@ static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct 
             return false;
         }
         ctx->scratch_bytes = cap;
+        ctx->scratch_grew = true;
         return true;
     };
 
@@ -1324,6 +1385,35 @@ static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct 
                 GGML_LOG_ERROR("%s: unsupported op %s\n", __func__, ggml_op_desc(node));
                 return GGML_STATUS_FAILED;
         }
+    }
+
+    if (capturing) {
+        hipGraph_t cg = nullptr;
+        hipError_t cerr = hipStreamEndCapture(hipStreamPerThread, &cg);
+        if (cerr == hipSuccess && cg != nullptr) {
+            hipGraphExec_t gex = nullptr;
+            hipError_t ierr = hipGraphInstantiate(&gex, cg, nullptr, nullptr, 0);
+            if (ierr == hipSuccess && gex != nullptr) {
+                if (ctx->cap_exec) { hipGraphExecDestroy((hipGraphExec_t) ctx->cap_exec); }
+                ctx->cap_exec = (void *) gex;
+                ctx->cap_key = rl_graph_key(cgraph);
+                ctx->cap_count++;
+                // The capture run only recorded; execute the recorded work now.
+                hipError_t lerr = hipGraphLaunch(gex, hipStreamPerThread);
+                if (lerr != hipSuccess) {
+                    GGML_LOG_ERROR("%s: captured graph launch failed: %s\n", __func__, rl_hip_errstr(lerr));
+                    hipGraphExecDestroy(gex);
+                    ctx->cap_exec = nullptr;
+                    ctx->cap_attempt = false;
+                }
+            } else {
+                ctx->cap_attempt = false;
+            }
+            hipGraphDestroy(cg);
+        } else {
+            ctx->cap_attempt = false;
+        }
+        return GGML_STATUS_SUCCESS;
     }
 
     if (trace) {

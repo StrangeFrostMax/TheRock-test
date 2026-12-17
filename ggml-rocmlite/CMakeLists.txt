@@ -84,3 +84,4 @@ target_link_libraries(rocmlite-bench PRIVATE hip::host)
 set_target_properties(rocmlite-bench PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
+target_compile_definitions(ggml-rocmlite PRIVATE HIP_API_PER_THREAD_DEFAULT_STREAM=1)
