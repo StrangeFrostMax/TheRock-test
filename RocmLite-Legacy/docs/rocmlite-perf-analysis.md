@@ -304,3 +304,18 @@ in-group shuffle reduce bug), GGML_ROCMLITE_FA_DVEC=0 opt-out.
   hipGraphExecKernelNodeSetParams patching on replay (next iteration).
 - add_mul (134.5 ms decode bucket) is launch-bound; capture-replay or op
   fusion are the two candidate fixes.
+
+## RocmLite vs ROCm(HIP) head-to-head (6700 XT, 1.5B Q4_K_M, same prompts)
+| metric | HIP | RocmLite | HIP advantage |
+|---|---:|---:|---:|
+| pp512 (bench r2) | 4350.9 | 2176.9 | 2.00x |
+| tg32 (bench r2) | 219.6 | 107.0 | 2.05x |
+| 4K prompt | 3865.7 t/s | 1266.9 t/s | 3.05x |
+| decode n16 after 4K prompt | 160.5 t/s | 22.5 -> 78.2 t/s (with FA_DSPLIT) | 7.1x -> 2.05x |
+
+Attribution via -fa 0: HIP FA = 8% of prefill; RocmLite FA = 44% pre-load of FA work.
+Root causes ranked: (1) decode FA serial per-warp kv walk -> fixed with
+FlashDecoding split-KV+combine (22.5 -> 78.2 t/s, GGML_ROCMLITE_FA_DSPLIT=1);
+(2) MMQ 1-row/wave vs HIP 8-row shared-activation (pp gap even without FA 3.27x);
+(3) decode GEMV 8/32-lane waste at K=2048 (need multi-row mapping);
+(4) HIP GGML_HIP_GRAPHS=ON removes launch overhead; our capture needs arg patching.

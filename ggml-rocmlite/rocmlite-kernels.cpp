@@ -1672,6 +1672,157 @@ void rl_flash_attn2_kernel(const float * __restrict__ Q,
     }
 }
 
+// Decode split-KV FlashAttention (FlashDecoding-style): partials per
+// (head, batch, split, warp) written to scratch; a combine kernel merges with
+// logsum-exp weights. Removes the serial kv walk at long context.
+// Gate: GGML_ROCMLITE_FA_DSPLIT (A/B; off unless '1').
+// Partial layout: [((h * n_batch + b) * S + sp) * NW + w] * (2 + DV)
+__global__ __launch_bounds__(128)
+void rl_flash_attn_dsplit_kernel(const float * __restrict__ Q,
+                                 const uint16_t * __restrict__ K,
+                                 const uint16_t * __restrict__ V,
+                                 const uint16_t * __restrict__ MASK,
+                                 float * __restrict__ PART,      // (2+DV) floats per partial
+                                 int DK, int DV, int n_head, int n_head_kv, int n_batch, int n_kv,
+                                 int S, int NW,                                  // splits, warps/block
+                                 int k_ne3, int v_ne3,
+                                 int64_t q_nb1, int64_t q_nb2, int64_t q_nb3,
+                                 int64_t k_nb1, int64_t k_nb2, int64_t k_nb3,
+                                 int64_t v_nb1, int64_t v_nb2, int64_t v_nb3,
+                                 int64_t m_nb1, int64_t m_nb2, int64_t m_nb3,
+                                 int m_ne1, int m_ne2, int m_ne3,
+                                 float scale, float max_bias, float logit_softcap) {
+    const int h = blockIdx.x;
+    const int b = blockIdx.y;
+    const int sp = blockIdx.z;
+    if (h >= n_head || b >= n_batch || sp >= S) return;
+    const int lane = threadIdx.x & 31;
+    const int warp = threadIdx.x >> 5;
+    if (warp >= NW) return;
+    const int rk2 = n_head / n_head_kv;
+    const int kh = h / rk2;
+    const int nq2 = DK / 64;
+    const int nv2 = DV / 64;
+
+    float qv[8];
+    __half2 qh[8];
+    const char * qrow = reinterpret_cast<const char *>(Q) + b * q_nb1 + h * q_nb2;
+    for (int e = 0; e < nq2; ++e) {
+        const int d = lane*2 + e*64;
+        qv[e*2+0] = d < DK ? *reinterpret_cast<const float *>(qrow + d * 4) : 0.0f;
+        qv[e*2+1] = (d+1) < DK ? *reinterpret_cast<const float *>(qrow + (d+1) * 4) : 0.0f;
+        qh[e] = __halves2half2(__float2half_rn(qv[e*2+0]), __float2half_rn(qv[e*2+1]));
+    }
+    float av[8];
+    for (int e = 0; e < nv2*2; ++e) av[e] = 0.0f;
+
+    float slope = 1.0f;
+    if (max_bias > 0.0f) {
+        int n_head_log2 = 1;
+        while ((n_head_log2 << 1) <= n_head) { n_head_log2 <<= 1; }
+        const float m0 = powf(2.0f, -max_bias / static_cast<float>(n_head_log2));
+        const float m1 = powf(2.0f, -(max_bias / 2.0f) / static_cast<float>(n_head_log2));
+        slope = h < n_head_log2 ? powf(m0, static_cast<float>(h + 1))
+                                : powf(m1, static_cast<float>(2 * (h - n_head_log2) + 1));
+    }
+    const int k_s = 0, v_s = 0;
+    const int m_b = b % m_ne1;
+    const int m_h = h % m_ne2;
+    const int m_s = 0 % m_ne3;
+    const char * mask_row = MASK ? (reinterpret_cast<const char *>(MASK) + m_b * m_nb1 + m_h * m_nb2 + m_s * m_nb3) : nullptr;
+    const int kv_limit = (mask_row && m_ne1 == n_batch) ? (n_kv - n_batch + b + 1) : n_kv;
+    const int kv_lim = kv_limit > n_kv ? n_kv : (kv_limit < 0 ? 0 : kv_limit);
+    const int chunk = (kv_lim + S - 1) / S;
+    const int lo = sp * chunk;
+    const int hi = (lo + chunk) > kv_lim ? kv_lim : (lo + chunk);
+    if (lo >= hi) { // empty split: write identity partial
+        float * part = PART + (static_cast<int64_t>(((h * n_batch + b) * S + sp)) * NW + warp) * (2 + DV);
+        part[0] = -INFINITY; part[1] = 0.0f;
+        for (int d = 0; d < DV; ++d) part[2 + d] = 0.0f;
+        return;
+    }
+
+    float M = -INFINITY, Ssum = 0.0f;
+    const float lg2e = 1.4426950408889634f;
+    for (int ic = lo + warp; ic < hi; ic += NW) {
+        float mv = 0.0f;
+        if (mask_row) {
+            const float m = rllHalfToFloat(*reinterpret_cast<const uint16_t *>(mask_row + static_cast<int64_t>(ic) * 2));
+            if (m == -INFINITY) continue;
+            mv = m * slope * lg2e;
+        }
+        const char * krow = reinterpret_cast<const char *>(K) + static_cast<int64_t>(ic) * k_nb1 + kh * k_nb2 + k_s * k_nb3;
+        float dot = 0.0f;
+        for (int e = 0; e < nq2; ++e) {
+            const int d = lane*2 + e*64;
+            const uint32_t p = *reinterpret_cast<const uint32_t *>(krow + d*2);
+            const __half2 kh2 = __halves2half2(__ushort_as_half((unsigned short)(p & 0xFFFFu)),
+                                               __ushort_as_half((unsigned short)(p >> 16)));
+            dot = __builtin_amdgcn_fdot2(kh2, qh[e], dot, false);
+        }
+        { dot += __shfl_xor(dot,16); dot += __shfl_xor(dot,8); dot += __shfl_xor(dot,4); dot += __shfl_xor(dot,2); dot += __shfl_xor(dot,1); }
+        float sc = dot * scale * lg2e;
+        if (logit_softcap != 0.0f) sc = logit_softcap * tanhf(dot * scale) * lg2e;
+        sc += mv;
+        float vs = 1.0f;
+        const float Mold = M; float ms = 1.0f;
+        if (sc > M) { M = sc; ms = exp2f(Mold - M); for (int e = 0; e < nv2*2; ++e) av[e] *= ms; }
+        else { vs = exp2f(sc - M); }
+        Ssum = Ssum * ms + vs;
+        const char * vrow = reinterpret_cast<const char *>(V) + static_cast<int64_t>(ic) * v_nb1 + kh * v_nb2 + v_s * v_nb3;
+        for (int e = 0; e < nv2; ++e) {
+            const int d = lane*2 + e*64;
+            const uint32_t p = *reinterpret_cast<const uint32_t *>(vrow + d*2);
+            const float v0v = rllHalfToFloat((uint16_t)(p & 0xFFFFu));
+            const float v1v = rllHalfToFloat((uint16_t)(p >> 16));
+            av[e*2+0] = fmaf(v0v, vs, av[e*2+0]);
+            av[e*2+1] = fmaf(v1v, vs, av[e*2+1]);
+        }
+    }
+    float * part = PART + (static_cast<int64_t>(((h * n_batch + b) * S + sp)) * NW + warp) * (2 + DV);
+    if (lane == 0) { part[0] = M; part[1] = Ssum; }
+    for (int e = 0; e < nv2; ++e) {
+        const int d = lane*2 + e*64;
+        part[2 + d]     = av[e*2+0];
+        part[2 + d + 1] = av[e*2+1];
+    }
+}
+
+__global__ __launch_bounds__(256)
+void rl_flash_attn_dsplit_combine_kernel(const float * __restrict__ PART,
+                                         float * __restrict__ DST,
+                                         int DV, int n_head, int n_batch, int S, int NW,
+                                         int64_t d_nb1, int64_t d_nb2, int64_t d_nb3) {
+    const int h = blockIdx.x;
+    const int b = blockIdx.y;
+    if (h >= n_head || b >= n_batch) return;
+    const int n_part = S * NW;
+    // per-thread logsumexp across partials for its d slice
+    float Mmax = -INFINITY;
+    for (int q = 0; q < n_part; ++q) {
+        const float Mq = PART[(static_cast<int64_t>((h * n_batch + b) * n_part) + q) * (2 + DV)];
+        if (Mq > Mmax) Mmax = Mq;
+    }
+    float Ssum = 0.0f;
+    for (int q = 0; q < n_part; ++q) {
+        const float * part = PART + (static_cast<int64_t>((h * n_batch + b) * n_part) + q) * (2 + DV);
+        const float Mq = part[0];
+        const float Sq = part[1];
+        if (Sq > 0.0f && Mq > -INFINITY) Ssum += exp2f(Mq - Mmax) * Sq;
+    }
+    for (int d = threadIdx.x; d < DV; d += blockDim.x) {
+        float acc = 0.0f;
+        for (int q = 0; q < n_part; ++q) {
+            const float * part = PART + (static_cast<int64_t>((h * n_batch + b) * n_part) + q) * (2 + DV);
+            const float Mq = part[0];
+            const float Sq = part[1];
+            if (Sq > 0.0f && Mq > -INFINITY) acc += exp2f(Mq - Mmax) * part[2 + d];
+        }
+        const float out = Ssum > 0.0f ? acc / Ssum : 0.0f;
+        *reinterpret_cast<float *>(reinterpret_cast<char *>(DST) + d * 4 + h * d_nb1 + b * d_nb2) = out;
+    }
+}
+
 // Ref-inspired (llama.cpp fattn-vec): contiguous-dim half2 loads for F16 KV.
 // A/B only (GGML_ROCMLITE_FA_VEC=1). ALiBi/mask/softcap safe. DK,DV multiple of 64, <=256.
 __global__ __launch_bounds__(256)
@@ -3130,6 +3281,146 @@ void rl_mul_mat_qsmall_q8_kernel(const uint8_t * __restrict__ W,
 }
 
 // Fast MUL_MAT_ID (one wave per row/slot/token), int8 activations.
+// MoE grouped MUL_MAT_ID: positions (token, slot) pre-sorted by expert so a
+// wave covers BT positions of the same expert and streams each weight row once
+// per wave instead of once per position (prefill weight traffic / BT).
+// Sort pre-pass: single block, atomic counters, expert-major ordering; invalid
+// (expert<0) positions appended at the end and zero-filled by the main kernel.
+__global__ __launch_bounds__(1024)
+void rl_mul_mat_id_sort_kernel(const int32_t * __restrict__ ids,
+                               int n_tokens, int n_expert_used, int n_expert,
+                               int64_t ids_row_stride,
+                               int32_t * __restrict__ pos_tok,
+                               int32_t * __restrict__ pos_slot,
+                               int32_t * __restrict__ pos_expert) {
+    extern __shared__ int smem[];            // [0..n_expert): counts, [n_expert..2n_expert): running, [2n_expert]: invalid
+    int * cnt = smem;
+    int * run = smem + n_expert;
+    int * inv = smem + 2 * n_expert;
+    const int P = n_tokens * n_expert_used;
+    for (int e = threadIdx.x; e < n_expert; e += blockDim.x) { cnt[e] = 0; run[e] = 0; }
+    if (threadIdx.x == 0) *inv = 0;
+    __syncthreads();
+    for (int i = threadIdx.x; i < P; i += blockDim.x) {
+        const int tok = i / n_expert_used;
+        const int slot = i - tok * n_expert_used;
+        const int e = *reinterpret_cast<const int32_t *>(reinterpret_cast<const char *>(ids) + static_cast<int64_t>(tok) * ids_row_stride + slot * 4);
+        if (e >= 0 && e < n_expert) {
+            atomicAdd(&cnt[e], 1);
+        } else {
+            atomicAdd(inv, 1);
+        }
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        int acc = 0;
+        for (int e = 0; e < n_expert; ++e) { run[e] = acc; acc += cnt[e]; }
+    }
+    __syncthreads();
+    for (int i = threadIdx.x; i < P; i += blockDim.x) {
+        const int tok = i / n_expert_used;
+        const int slot = i - tok * n_expert_used;
+        const int e = *reinterpret_cast<const int32_t *>(reinterpret_cast<const char *>(ids) + static_cast<int64_t>(tok) * ids_row_stride + slot * 4);
+        if (e >= 0 && e < n_expert) {
+            const int dst = atomicAdd(&run[e], 1);
+            pos_tok[dst] = tok;
+            pos_slot[dst] = slot;
+            pos_expert[dst] = e;
+        } else {
+            const int dst = n_tokens * n_expert_used - 1 - atomicAdd(inv, 1);
+            pos_tok[dst] = tok;
+            pos_slot[dst] = slot;
+            pos_expert[dst] = -1;
+        }
+    }
+}
+
+// Grouped main kernel (Q4_K int8-activations): one wave per (row, BT-position run).
+// Weights read once per block and reused across the wave's BT positions.
+template <int BT>
+__global__ __launch_bounds__(32)
+void rl_mul_mat_id_q8_grouped_kernel(const uint8_t * __restrict__ W,
+                                     const int8_t * __restrict__ QX,
+                                     const float * __restrict__ SX,
+                                     const float * __restrict__ SXS,
+                                     const int32_t * __restrict__ pos_tok,
+                                     const int32_t * __restrict__ pos_slot,
+                                     const int32_t * __restrict__ pos_expert,
+                                     float * __restrict__ Y,
+                                     int N, int K, int n_expert_used, int ne11,
+                                     int64_t w_row_stride, int64_t w_expert_stride) {
+    const int row = blockIdx.x;
+    const int p0 = blockIdx.y * BT;
+    const int lane = threadIdx.x;
+    if (row >= N) return;
+    const int P = static_cast<int>(gridDim.y) * BT;
+    (void) P;
+    const int c = lane >> 3;
+    const int t0 = (lane & 7) * 4;
+    const int nblocks = K / 256;
+    const int nb32 = K / 32;
+    float acc[BT];
+#pragma unroll
+    for (int t = 0; t < BT; ++t) acc[t] = 0.0f;
+    for (int b = 0; b < nblocks; ++b) {
+        const int wbase = static_cast<int64_t>(row) * w_row_stride + static_cast<int64_t>(b) * 144;
+        const float d    = rllHalfToFloat(*reinterpret_cast<const uint16_t *>(W + wbase));
+        const float dmin = rllHalfToFloat(*reinterpret_cast<const uint16_t *>(W + wbase + 2));
+        uint8_t sc0, mn0, sc1, mn1;
+        const uint8_t * scales = W + wbase + 4;
+        rllGgufScaleMinK4(scales, 2 * c + 0, &sc0, &mn0);
+        rllGgufScaleMinK4(scales, 2 * c + 1, &sc1, &mn1);
+        const float dl0 = d * static_cast<float>(sc0);
+        const float ml0 = dmin * static_cast<float>(mn0);
+        const float dl1 = d * static_cast<float>(sc1);
+        const float ml1 = dmin * static_cast<float>(mn1);
+        const uint8_t * wp = W + wbase + 16 + c * 32 + t0;
+        const uint32_t w4 = *reinterpret_cast<const uint32_t *>(wp);
+        const uint32_t wlo = w4 & 0x0F0F0F0Fu;
+        const uint32_t whi = (w4 >> 4) & 0x0F0F0F0Fu;
+        const int base = b * 256 + c * 64 + t0;
+#pragma unroll
+        for (int t = 0; t < BT; ++t) {
+            const int pos = p0 + t;
+            const int expert = pos_expert[pos];
+            if (expert < 0) continue;
+            const int tok = pos_tok[pos];
+            const int slot = pos_slot[pos];
+            const int i11 = slot % ne11;
+            const int64_t xrow = static_cast<int64_t>(tok) * ne11 + i11;
+            const int8_t * qxrow = QX + xrow * K;
+            const uint32_t xlo = *reinterpret_cast<const uint32_t *>(qxrow + base);
+            const uint32_t xhi = *reinterpret_cast<const uint32_t *>(qxrow + base + 32);
+            const int dlo = rl_sdot4(wlo, xlo, 0);
+            const int dhi = rl_sdot4(whi, xhi, 0);
+            const float * sxp = SX + xrow * nb32 + b * 8 + 2 * c;
+            const float * ssp = SXS + xrow * nb32 + b * 8 + 2 * c;
+            // min-correction applied once per subblock (t0==0 lane), as in the
+            // existing id kernel; other lanes contribute 0.
+            const bool min_lane = (t0 == 0);
+            const float mm0 = min_lane ? -ml0 : 0.0f;
+            const float mm1 = min_lane ? -ml1 : 0.0f;
+            float v = fmaf(sxp[0] * dl0, static_cast<float>(dlo), acc[t]);
+            v = fmaf(sxp[1] * dl1, static_cast<float>(dhi), v);
+            v = fmaf(mm0, ssp[0], v);
+            v = fmaf(mm1, ssp[1], v);
+            acc[t] = v;
+        }
+    }
+#pragma unroll
+    for (int t = 0; t < BT; ++t) acc[t] = rl_wave_sum(acc[t]);
+    if (lane == 0) {
+#pragma unroll
+        for (int t = 0; t < BT; ++t) {
+            const int pos = p0 + t;
+            if (pos >= P) break;
+            const int tok = pos_tok[pos];
+            const int slot = pos_slot[pos];
+            Y[(static_cast<int64_t>(tok) * n_expert_used + slot) * N + row] = acc[t];
+        }
+    }
+}
+
 template <int QT>
 __global__ __launch_bounds__(32)
 void rl_mul_mat_id_q8_kernel(const uint8_t * __restrict__ W,
@@ -3955,6 +4246,26 @@ extern "C" int rl_launch_mul_mat_id_q8a(int qtype, const void * w, const int8_t 
     return static_cast<int>(hipGetLastError());
 }
 
+extern "C" int rl_launch_mul_mat_id_q8a_grouped(int qtype, const void * w, const int8_t * qx, const float * sx, const float * sxs,
+                                                const int32_t * ids, float * y,
+                                                int N, int K, int n_tokens, int n_expert_used, int ne11, int n_expert,
+                                                int64_t w_row_stride, int64_t w_expert_stride, int64_t ids_row_stride,
+                                                int32_t * pos_tok, int32_t * pos_slot, int32_t * pos_expert, int bt) {
+    if (qtype != 0 || n_expert <= 0 || n_expert > 1024) return -1;
+    const int P = n_tokens * n_expert_used;
+    const unsigned sbytes = static_cast<unsigned>(3 * n_expert * sizeof(int));
+    rl_mul_mat_id_sort_kernel<<<1, 1024, sbytes>>>(ids, n_tokens, n_expert_used, n_expert,
+                                                   ids_row_stride, pos_tok, pos_slot, pos_expert);
+    int rc = static_cast<int>(hipGetLastError());
+    if (rc != 0) return rc;
+    const dim3 grid(N, (P + bt - 1) / bt);
+    const uint8_t * wp = reinterpret_cast<const uint8_t *>(w);
+    if (bt == 16)      rl_mul_mat_id_q8_grouped_kernel<16><<<grid, 32>>>(wp, qx, sx, sxs, pos_tok, pos_slot, pos_expert, y, N, K, n_expert_used, ne11, w_row_stride, w_expert_stride);
+    else if (bt == 32) rl_mul_mat_id_q8_grouped_kernel<32><<<grid, 32>>>(wp, qx, sx, sxs, pos_tok, pos_slot, pos_expert, y, N, K, n_expert_used, ne11, w_row_stride, w_expert_stride);
+    else               rl_mul_mat_id_q8_grouped_kernel<8><<<grid, 32>>>(wp, qx, sx, sxs, pos_tok, pos_slot, pos_expert, y, N, K, n_expert_used, ne11, w_row_stride, w_expert_stride);
+    return static_cast<int>(hipGetLastError());
+}
+
 extern "C" int rl_launch_mul_mat_id_q(int qtype, const void * w, const float * x, const int32_t * ids, float * y,
                                       int N, int K, int n_tokens, int n_expert_used, int ne11,
                                       int64_t w_row_stride, int64_t w_expert_stride, int64_t ids_row_stride) {
@@ -4256,13 +4567,13 @@ extern "C" int rl_launch_flash_attn_split(int kv_is_f16,
     if (split_kv <= 1 || partial_buf == nullptr) {
         return rl_launch_flash_attn(kv_is_f16, q, q_nb, k, k_nb, v, v_nb, mask, m_nb, m_ne1, m_ne2, m_ne3,
                                     dst, d_nb, DK, DV, n_head, n_head_kv, n_batch, n_kv, ns, k_ne3, v_ne3,
-                                    scale, max_bias, logit_softcap);
+                                    scale, max_bias, logit_softcap, nullptr, 1);
     }
     const bool pair = n_batch >= 2;
     if (!pair || !kv_is_f16) {
         return rl_launch_flash_attn(kv_is_f16, q, q_nb, k, k_nb, v, v_nb, mask, m_nb, m_ne1, m_ne2, m_ne3,
                                     dst, d_nb, DK, DV, n_head, n_head_kv, n_batch, n_kv, ns, k_ne3, v_ne3,
-                                    scale, max_bias, logit_softcap);
+                                    scale, max_bias, logit_softcap, nullptr, 1);
     }
     const dim3 grid2(n_head, (n_batch + 1) / 2, ns);
     const char * kp = reinterpret_cast<const char *>(k);
@@ -4294,7 +4605,31 @@ extern "C" int rl_launch_flash_attn(int kv_is_f16,
                                     float * dst, const int64_t * d_nb,
                                     int DK, int DV, int n_head, int n_head_kv, int n_batch, int n_kv, int ns,
                                     int k_ne3, int v_ne3,
-                                    float scale, float max_bias, float logit_softcap) {
+                                    float scale, float max_bias, float logit_softcap,
+                                    void * partial_buf, int split_kv) {
+    // Decode split-KV (FlashDecoding): gate = env '1', f16 KV, single seq,
+    // eligible shapes, long context, partials provided by caller.
+    if (kv_is_f16 && partial_buf != nullptr && split_kv > 1 && ns == 1 &&
+        DK % 64 == 0 && DV % 64 == 0 && DK <= 256 && DV <= 256 && n_kv >= 1024) {
+        const char * dsplit_env = std::getenv("GGML_ROCMLITE_FA_DSPLIT");
+        if (dsplit_env != nullptr && dsplit_env[0] == '1') {
+            const int S = split_kv;
+            const int NW = 4;
+            const dim3 gridD(n_head, n_batch, S);
+            rl_flash_attn_dsplit_kernel<<<gridD, 128>>>(q,
+                reinterpret_cast<const uint16_t *>(k), reinterpret_cast<const uint16_t *>(v), mask,
+                static_cast<float *>(partial_buf), DK, DV, n_head, n_head_kv, n_batch, n_kv, S, NW,
+                k_ne3, v_ne3, q_nb[1], q_nb[2], q_nb[3], k_nb[1], k_nb[2], k_nb[3],
+                v_nb[1], v_nb[2], v_nb[3], m_nb[1], m_nb[2], m_nb[3], m_ne1, m_ne2, m_ne3,
+                scale, max_bias, logit_softcap);
+            int rc = static_cast<int>(hipGetLastError());
+            if (rc != 0) return rc;
+            const dim3 gridC(n_head, n_batch);
+            rl_flash_attn_dsplit_combine_kernel<<<gridC, 256>>>(static_cast<const float *>(partial_buf),
+                dst, DV, n_head, n_batch, S, NW, d_nb[1], d_nb[2], d_nb[3]);
+            return static_cast<int>(hipGetLastError());
+        }
+    }
     const dim3 grid(n_head, n_batch, ns);
     const dim3 grid2(n_head, (n_batch + 1) / 2, ns);
     const char * kp = reinterpret_cast<const char *>(k);

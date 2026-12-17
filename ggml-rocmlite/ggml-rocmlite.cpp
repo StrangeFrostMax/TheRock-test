@@ -984,12 +984,22 @@ static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct 
                 float * sx = nullptr;
                 float * sxs = nullptr;
                 bool use_fast = false;
+                int32_t * pos_tok = nullptr; int32_t * pos_slot = nullptr; int32_t * pos_expert = nullptr;
+                size_t grouped_extra = 0;
+                {
+                    const char * idgroup_env0 = std::getenv("GGML_ROCMLITE_ID_GROUPED");
+                    const int n_expert_all0 = static_cast<int>(src0->ne[2]);
+                    if ((idgroup_env0 != nullptr && idgroup_env0[0] == '1') && (src0->type == GGML_TYPE_Q4_K) &&
+                        n_expert_all0 > 0 && n_expert_all0 <= 1024 && (n_tokens * n_expert_used) >= 16) {
+                        grouped_extra = (size_t)(n_tokens * n_expert_used) * 3 * sizeof(int32_t);
+                    }
+                }
                 if (rl_int8_act_enabled() && K % 32 == 0) {
                     const int rows = n_tokens * ne11;
                     const int64_t nb32 = K / 32;
                     const size_t qx_bytes = (static_cast<size_t>(rows) * K + 63u) & ~size_t(63u);
                     const size_t s_bytes = (static_cast<size_t>(rows) * nb32 * 4u + 63u) & ~size_t(63u);
-                    if (ensure_scratch(qx_bytes + 2 * s_bytes)) {
+                    if (ensure_scratch(qx_bytes + 2 * s_bytes + grouped_extra)) {
                         qx = static_cast<int8_t *>(ctx->scratch);
                         sx = reinterpret_cast<float *>(static_cast<char *>(ctx->scratch) + qx_bytes);
                         sxs = reinterpret_cast<float *>(static_cast<char *>(ctx->scratch) + qx_bytes + s_bytes);
@@ -1034,7 +1044,24 @@ static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct 
                         use_fast = true;
                     }
                 }
+                const int n_expert_all = static_cast<int>(src0->ne[2]);
+                const bool use_grouped = grouped_extra != 0 && use_fast && qtype == 0;
+                const size_t qx_bytes_g = (static_cast<size_t>(n_tokens * ne11) * K + 63u) & ~size_t(63u);
+                const size_t s_bytes_g = (static_cast<size_t>(n_tokens * ne11) * (K / 32) * 4u + 63u) & ~size_t(63u);
                 if (!run(RL_CAT_MUL_MAT_ID, [&]() {
+                        if (use_fast && use_grouped) {
+                            uint8_t * sb = static_cast<uint8_t *>(ctx->scratch) + qx_bytes_g + 2 * s_bytes_g;
+                            pos_tok = reinterpret_cast<int32_t *>(sb);
+                            pos_slot = reinterpret_cast<int32_t *>(sb + (size_t)(n_tokens * n_expert_used) * 4);
+                            pos_expert = reinterpret_cast<int32_t *>(sb + 2 * (size_t)(n_tokens * n_expert_used) * 4);
+                            return rl_launch_mul_mat_id_q8a_grouped(qtype, src0->data, qx, sx, sxs,
+                                                            static_cast<const int32_t *>(ids->data),
+                                                            static_cast<float *>(node->data),
+                                                            N, K, n_tokens, n_expert_used, ne11, n_expert_all,
+                                                            (int64_t) src0->nb[1], (int64_t) src0->nb[2],
+                                                            (int64_t) ids->nb[1],
+                                                            pos_tok, pos_slot, pos_expert, 16);
+                        }
                         if (use_fast) {
                             return rl_launch_mul_mat_id_q8a(qtype, src0->data, qx, sx, sxs,
                                                             static_cast<const int32_t *>(ids->data),
@@ -1326,6 +1353,23 @@ static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct 
                     const size_t partial_bytes = (size_t)split_kv * (size_t)ns * (size_t)n_batch * (size_t)n_head * (size_t)(2 + DV) * sizeof(float);
                     if (!ensure_scratch(partial_bytes)) { split_kv = 1; }
                 }
+                void * fa_partial = nullptr;
+                int fa_split = 1;
+                {
+                    const char * dsplit_env = std::getenv("GGML_ROCMLITE_FA_DSPLIT");
+                    if (dsplit_env != nullptr && dsplit_env[0] == '1' && ns == 1 && n_kv >= 1024 &&
+                        DK % 64 == 0 && DV % 64 == 0 && DK <= 256 && DV <= 256 && k->type == GGML_TYPE_F16) {
+                        fa_split = (n_kv + 255) / 256;
+                        if (fa_split > 16) fa_split = 16;
+                        if (fa_split < 2) fa_split = 2;
+                        const size_t partial_bytes = (size_t)n_head * (size_t)n_batch * (size_t)fa_split * 4u * (size_t)(2 + DV) * sizeof(float);
+                        if (ensure_scratch(partial_bytes)) {
+                            fa_partial = ctx->scratch;
+                        } else {
+                            fa_split = 1;
+                        }
+                    }
+                }
                 if (!run(RL_CAT_FLASH_ATTN, [&]() {
                         if (split_kv > 1) {
                             return rl_launch_flash_attn_split(k->type == GGML_TYPE_F16,
@@ -1353,7 +1397,8 @@ static enum ggml_status rl_backend_graph_compute(ggml_backend_t backend, struct 
                                                     static_cast<float *>(node->data), dnb,
                                                     DK, DV, n_head, n_head_kv, n_batch, n_kv, ns,
                                                     static_cast<int>(k->ne[3]), static_cast<int>(v->ne[3]),
-                                                    scale, max_bias, softcap);
+                                                    scale, max_bias, softcap,
+                                                    fa_partial, fa_split);
                     })) {
                     return GGML_STATUS_FAILED;
                 }

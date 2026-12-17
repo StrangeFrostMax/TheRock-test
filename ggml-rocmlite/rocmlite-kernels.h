@@ -32,6 +32,12 @@ int rl_launch_mul_mat_q8a(int qtype, const void * w, const int8_t * qx, const fl
                           float * y, int N, int K, int M, int64_t w_row_stride);
 
 // Fast MUL_MAT_ID using int8 activations + sdot4 (qtype 0..3).
+int rl_launch_mul_mat_id_q8a_grouped(int qtype, const void * w, const int8_t * qx, const float * sx, const float * sxs,
+                                     const int32_t * ids, float * y,
+                                     int N, int K, int n_tokens, int n_expert_used, int ne11, int n_expert,
+                                     int64_t w_row_stride, int64_t w_expert_stride, int64_t ids_row_stride,
+                                     int32_t * pos_tok, int32_t * pos_slot, int32_t * pos_expert, int bt);
+
 int rl_launch_mul_mat_id_q8a(int qtype, const void * w, const int8_t * qx, const float * sx, const float * sxs,
                              const int32_t * ids, float * y,
                              int N, int K, int n_tokens, int n_expert_used, int ne11,
@@ -111,7 +117,8 @@ int rl_launch_flash_attn(int kv_is_f16,
                          float * dst, const int64_t * d_nb,
                          int DK, int DV, int n_head, int n_head_kv, int n_batch, int n_kv, int ns,
                          int k_ne3, int v_ne3,
-                         float scale, float max_bias, float logit_softcap);
+                         float scale, float max_bias, float logit_softcap,
+                         void * partial_buf, int split_kv);
 
 int rl_launch_flash_attn_split(int kv_is_f16,
                          const float * q, const int64_t * q_nb,
