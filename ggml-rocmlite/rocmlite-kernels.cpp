@@ -2295,50 +2295,56 @@ void rl_quantize_q8_kernel(const float * __restrict__ x, int8_t * __restrict__ q
 __global__ __launch_bounds__(128)
 void rl_quantize_q8_pack_kernel(const float * __restrict__ x, int8_t * __restrict__ qx,
                                 float * __restrict__ sx, float * __restrict__ sxs, int rows, int K) {
+    // Shuffle-free intra-warp LDS exchange (the 8-lane __shfl_xor butterfly
+    // mis-reduced on gfx1031 in this kernel; LDS write/read within one wave
+    // is program-ordered and dependency-safe here).
     const int nb32 = K / 32;
     const int64_t total = static_cast<int64_t>(rows) * nb32;
     const int lane = threadIdx.x & 31;
+    const int warp = threadIdx.x >> 5;
     const int j = lane >> 3;      // block within warp group of 4
     const int p = lane & 7;       // position: elements p*4..p*4+3
+    const int wbase = warp * 32;
+    __shared__ float lmax[128];
+    __shared__ float linv[128];
+    __shared__ int   lsum[128];
     const int64_t stride = static_cast<int64_t>(gridDim.x) * 4;
     for (int64_t blk = static_cast<int64_t>(blockIdx.x) * 4 + j; blk < total; blk += stride) {
         const int64_t m = blk / nb32;
         const int64_t b = blk - m * nb32;
         const int64_t xoff = m * K + b * 32 + p * 4;
         const float4 v4 = *reinterpret_cast<const float4 *>(x + xoff);
-        float v[4] = { v4.x, v4.y, v4.z, v4.w };
-        float amax[4];
-#pragma unroll
-        for (int q = 0; q < 4; ++q) amax[q] = fabsf(v[q]);
-#pragma unroll
-        for (int o = 4; o > 0; o >>= 1) {
-#pragma unroll
-            for (int q = 0; q < 4; ++q) amax[q] = fmaxf(amax[q], __shfl_xor(amax[q], o));
+        float m4 = fmaxf(fmaxf(fabsf(v4.x), fabsf(v4.y)), fmaxf(fabsf(v4.z), fabsf(v4.w)));
+        lmax[wbase + lane] = m4;
+        float amax = 0.0f;
+        if (p == 0) {
+            amax = lmax[wbase + j*8 + 0];
+            for (int q8 = 1; q8 < 8; ++q8) amax = fmaxf(amax, lmax[wbase + j*8 + q8]);
+            lmax[wbase + j*8] = amax;                       // keep for sx
+            linv[wbase + j*8] = amax > 0.0f ? (127.0f / amax) : 0.0f;
         }
-        int qv[4];
-        int qsum[4];
+        const float inv = linv[wbase + j*8];
+        int qv[4]; int qs4 = 0;
 #pragma unroll
         for (int q = 0; q < 4; ++q) {
-            const float inv = amax[q] > 0.0f ? (127.0f / amax[q]) : 0.0f;
-            int qq = __float2int_rn(v[q] * inv);
+            const float vv = (q == 0) ? v4.x : (q == 1) ? v4.y : (q == 2) ? v4.z : v4.w;
+            int qq = __float2int_rn(vv * inv);
             qq = max(-127, min(127, qq));
             qv[q] = qq;
-            qsum[q] = qq;
+            qs4 += qq;
         }
-#pragma unroll
-        for (int o = 4; o > 0; o >>= 1) {
-#pragma unroll
-            for (int q = 0; q < 4; ++q) qsum[q] += __shfl_xor(qsum[q], o);
-        }
-        uint32_t pk = (static_cast<uint32_t>(static_cast<uint8_t>(qv[0])))
-                    | (static_cast<uint32_t>(static_cast<uint8_t>(qv[1])) << 8)
-                    | (static_cast<uint32_t>(static_cast<uint8_t>(qv[2])) << 16)
-                    | (static_cast<uint32_t>(static_cast<uint8_t>(qv[3])) << 24);
+        lsum[wbase + lane] = qs4;
+        const uint32_t pk = (static_cast<uint32_t>(static_cast<uint8_t>(qv[0])))
+                          | (static_cast<uint32_t>(static_cast<uint8_t>(qv[1])) << 8)
+                          | (static_cast<uint32_t>(static_cast<uint8_t>(qv[2])) << 16)
+                          | (static_cast<uint32_t>(static_cast<uint8_t>(qv[3])) << 24);
         *reinterpret_cast<uint32_t *>(qx + xoff) = pk;
         if (p == 0) {
-            const float sc = amax[0] / 127.0f;
+            int qs = lsum[wbase + j*8 + 0];
+            for (int q8 = 1; q8 < 8; ++q8) qs += lsum[wbase + j*8 + q8];
+            const float sc = lmax[wbase + j*8] / 127.0f;
             sx[blk] = sc;
-            sxs[blk] = sc * static_cast<float>(qsum[0]);
+            sxs[blk] = sc * static_cast<float>(qs);
         }
     }
 }
